@@ -131,7 +131,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 - Kein Gummiband-Scrollen der ganzen Seite, keine Textmarkierung, kein Zoom bei Doppeltipp, kein graues Tap-Aufblitzen
 - Sofortige Reaktion beim Drücken. Tippflächen mindestens 44 × 44 px
 - Zurück per Wisch vom linken Rand
-- Hell- und Dunkelmodus, `prefers-reduced-motion` beachtet
+- Hell- und Dunkelmodus, `prefers-reduced-motion` beachtet. Kamera und Ergebnis sind immer dunkel, wie in Apples Kamera-App
 - Keine Ladekringel, wo ein Platzhalter reicht. Jeder leere Zustand und jeder Fehler hat einen klaren Satz und eine Aktion
 
 **Gestalterische Haltung:** Die Karte ist der Star, die Oberfläche hält sich zurück. Neutrale Flächen, Farbe kommt nur aus dem gewählten Land. Kein Fantasy-Pergament, keine Verlaufsorgie, keine Emojis als Icons, ein einheitliches Icon-Set. Eigenes App-Icon ohne Mana-Symbole und Magic-Logo.

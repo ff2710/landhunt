@@ -7,7 +7,7 @@ export type CameraState = {
   error: string | null;
   /** Erlaubnis verweigert: dann fragt die App nicht von selbst noch einmal. */
   denied: boolean;
-  /** Wie oft die Kamera angefragt wurde (Prüfwert für Phase 0). */
+  /** Wie oft die Kamera angefragt wurde. 0 heißt: noch nie gestartet. */
   requests: number;
 };
 

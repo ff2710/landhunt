@@ -18,3 +18,7 @@ export const FRAME_2015: Frame = {
   w: (687 - 58) / SCAN.w,
   h: (578 - 117) / SCAN.h,
 };
+
+/** Alle unterstützten Rahmen, benannt wie bei Scryfall. */
+export const FRAMES = { "2015": FRAME_2015 };
+export type FrameId = keyof typeof FRAMES;

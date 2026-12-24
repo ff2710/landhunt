@@ -1,9 +1,29 @@
-import { SCAN, type Frame } from "./frames";
+import { getCard, type Capture, type CardInfo, type SavedCard } from "./db";
+import { FRAMES, SCAN, type Frame } from "./frames";
 import { cardRectInPhoto, photoAreaRect, windowRect, type Rect, type Size } from "./geometry";
 
-/** Phase 0: eine feste Karte. Swamp, Murders at Karlov Manor 282, Carlos Palma Cruchaga. */
-export const CARD_URL =
-  "https://cards.scryfall.io/png/front/b/1/b1cbccfc-3585-4895-94d1-c3a67205e5fe.png";
+/** Bis zur Kartenwahl in Phase 2 gibt es eine feste Karte. */
+export const FIXED_CARD: CardInfo = {
+  cardId: "b1cbccfc-3585-4895-94d1-c3a67205e5fe",
+  name: "Swamp",
+  set: "mkm",
+  setName: "Murders at Karlov Manor",
+  collectorNumber: "282",
+  artist: "Carlos Palma Cruchaga",
+  frame: "2015",
+};
+
+/** Die Karte vom Gerät, sonst von Scryfall. Gespeichert wird sie mit der ersten Aufnahme. */
+export async function loadCard(info: CardInfo): Promise<SavedCard> {
+  const known = await getCard(info.cardId).catch(() => undefined);
+  if (known) return known;
+  const id = info.cardId;
+  const url = `https://cards.scryfall.io/png/front/${id[0]}/${id[1]}/${id}.png`;
+  // Mit Zeitlimit, sonst lädt die App bei schlechtem Empfang endlos ohne Erklärung.
+  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) throw new Error(`Scryfall antwortet mit ${response.status}.`);
+  return { ...info, image: await response.blob() };
+}
 
 /** Fertige Karte in doppelter Scan-Größe, das sind rund 600 dpi im Druck. */
 const EXPORT_SCALE = 2;
@@ -18,13 +38,22 @@ function createCanvas(w: number, h: number) {
   return { canvas, ctx };
 }
 
-/** Lädt den Scan und schneidet das Artwork heraus. */
-export async function loadCardWithHole(url: string, frame: Frame): Promise<HTMLCanvasElement> {
-  const image = new Image();
-  image.crossOrigin = "anonymous"; // sonst lässt sich die Leinwand nicht exportieren
-  image.src = url;
-  await image.decode();
+async function decodeImage(blob: Blob): Promise<HTMLImageElement> {
+  const url = URL.createObjectURL(blob);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 
+/** Schneidet das Artwork aus dem Scan heraus. */
+export async function cutHole(card: SavedCard): Promise<HTMLCanvasElement> {
+  const image = await decodeImage(card.image);
+  const frame = FRAMES[card.frame];
   const { canvas, ctx } = createCanvas(SCAN.w, SCAN.h);
   const full = { x: 0, y: 0, ...SCAN };
   ctx.drawImage(image, 0, 0, full.w, full.h);
@@ -77,7 +106,7 @@ export function grabFrame(video: HTMLVideoElement): HTMLCanvasElement {
 
 /** Setzt Foto und Karte zusammen. `cardRect` ist die Lage der Karte im Kamerabild. */
 export function composeCard(
-  photo: HTMLCanvasElement,
+  photo: CanvasImageSource,
   card: HTMLCanvasElement,
   cardRect: Rect,
   frame: Frame,
@@ -88,6 +117,24 @@ export function composeCard(
   drawPhoto(ctx, photo, cardRect, out, frame);
   ctx.drawImage(card, 0, 0, out.w, out.h);
   return canvas;
+}
+
+/** Rechnet eine gespeicherte Aufnahme wieder zur fertigen Karte. */
+export async function renderCapture(capture: Capture, card: SavedCard): Promise<HTMLCanvasElement> {
+  const [photo, holed] = await Promise.all([decodeImage(capture.photo), cutHole(card)]);
+  const composed = composeCard(photo, holed, capture.cardRect, FRAMES[card.frame]);
+  releaseCanvas(holed);
+  return composed;
+}
+
+/** Kleines Vorschaubild der fertigen Karte. */
+export function makeThumbnail(card: HTMLCanvasElement, width: number): string {
+  const { canvas, ctx } = createCanvas(width, Math.round((width * card.height) / card.width));
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(card, 0, 0, canvas.width, canvas.height);
+  const url = canvas.toDataURL("image/png");
+  releaseCanvas(canvas);
+  return url;
 }
 
 export function toBlob(canvas: HTMLCanvasElement, type: "image/png" | "image/jpeg"): Promise<Blob> {
