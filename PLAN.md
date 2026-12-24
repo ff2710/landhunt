@@ -17,11 +17,12 @@ iPhone-App für die „Basic Land Hunt“: Du suchst dir eine Magic-Basic-Land-K
 **v1**
 - Land wählen: Plains, Island, Swamp, Mountain, Forest, dann Rahmen und Set
 - Live-Kamera mit Kartenfenster, Auslöser, Ergebnis behalten oder verwerfen
-- Sammlung auf dem Gerät, mit Ort (freies Textfeld) und Datum
+- Sammlung auf dem Gerät, mit Datum und Ort (Standort automatisch oder von Hand, dazu ein freier Ortsname)
+- Weltkarte: zoombare Übersicht, wo welche Karte gesammelt wurde
 - Export: Karte als Bild, Druckbogen als PDF, Einzelkarte mit Beschnitt
 - Sicherung der ganzen Sammlung als Datei, und Wiederherstellen
 
-**Später, nicht ungefragt bauen:** Full-Art- und randlose Länder (brauchen je Design eine eigene Maske), Wastes und Snow-Covered, GPS und Karte, Video, Cloud-Sync, eigene Kartennamen.
+**Später, nicht ungefragt bauen:** Full-Art- und randlose Länder (brauchen je Design eine eigene Maske), Wastes und Snow-Covered, Ortssuche und automatische Ortsnamen, Video, Cloud-Sync, eigene Kartennamen.
 
 ## Entscheidungen
 
@@ -62,7 +63,8 @@ Gespeichert wird immer das **volle Kamerabild** plus die Position der Karte, nie
 
 ```ts
 Capture {
-  id, createdAt, place?: string
+  id, createdAt, place?: string            // freier Ortsname
+  location?: { lat, lng, accuracy?, source: "gps" | "manual" }
   photo: Blob                 // volles Kamerabild, JPEG
   photoSize: { w, h }
   cardRect: { x, y, w, h }    // Lage der Karte relativ zum Kamerabild, darf darüber hinausragen
@@ -75,6 +77,21 @@ SavedCard {                   // Kopie, damit die Sammlung offline funktioniert
 ```
 
 Die Rechnerei (Bildschirm ↔ Kamerabild ↔ Karte) liegt als reine Funktionen in `src/geometry.ts` und bekommt Tests. Vorschau und Export benutzen dieselben Funktionen, sonst stimmt der Ausschnitt nicht.
+
+### Standort
+
+- Gefragt wird erst beim ersten „Behalten“, nicht beim Start und nicht zusammen mit der Kamera. So ist klar, wofür.
+- Die Karte wird sofort gespeichert. Der Standort kommt nach, sobald er da ist. Er darf das Behalten nie aufhalten.
+- Abgelehnt, kein Empfang oder zu langsam: Die Karte bleibt ohne Standort, ohne Fehlermeldung. In der Detailansicht steht dann „Ort hinzufügen“.
+- Jeder Standort lässt sich nachträglich setzen, verschieben und entfernen: Weltkarte unter einer festen Nadel verschieben, fertig. Von Hand gesetzte Orte überschreibt die App nie.
+- Standorte bleiben auf dem Gerät. Sie stehen in der Sicherungsdatei, aber nie in geteilten Bildern oder PDFs.
+
+### Weltkarte
+
+- Wie die Orte-Ansicht in Apple Fotos: Miniaturen der Karten auf der Weltkarte, nahe Karten werden zu einem Stapel mit Anzahl. Hineinzoomen löst Stapel auf, Antippen öffnet die Karte oder das Raster des Stapels.
+- Karten ohne Standort stehen als „Ohne Ort“ darunter, damit sie nicht verschwinden.
+- Vorschlag: `maplibre-gl` (flüssiges Zoomen, Stapel eingebaut), erst beim Öffnen geladen, mit Kartendaten von OpenFreeMap. Vor dem Bau prüfen: Nutzungsbedingungen, Quellenangabe, Größe des Pakets.
+- Der Kartendienst sieht, welchen Ausschnitt man anschaut, aber nicht die Sammlung. Ohne Netz bleibt die Sammlung voll benutzbar, die Weltkarte zeigt einen klaren Satz.
 
 ### Auflösung
 
@@ -101,9 +118,9 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 **Screens**
 1. **Kamera** (Startbildschirm). Karte in voller Bildschirmbreite, Kamera nur im Artwork-Fenster, Rest schwarz. Unterhalb der Karte: links letzte Aufnahme, Mitte Auslöser, rechts Kartenwahl. Sonst nichts.
 2. **Kartenwahl** als Bottom Sheet. Fünf Manafarben oben, darunter Rahmen und Sets. Antippen wechselt die Karte dahinter sofort, das Fenster bleibt sichtbar.
-3. **Ergebnis.** Das Bild im Fenster friert ein, die Karte löst sich leicht vom Bildschirm und wird zum Objekt. „Behalten“ oder „Nochmal“, optional Ort.
-4. **Sammlung.** Kartenraster, Filter nach Land, Mehrfachauswahl.
-5. **Karte im Detail.** Groß, wischen zur nächsten, Teilen, Löschen.
+3. **Ergebnis.** Das Bild im Fenster friert ein, die Karte löst sich leicht vom Bildschirm und wird zum Objekt. „Behalten“ oder „Nochmal“, optional Ortsname.
+4. **Sammlung.** Kartenraster, Filter nach Land, Mehrfachauswahl. Umschalter zwischen Raster und Weltkarte.
+5. **Karte im Detail.** Groß, wischen zur nächsten, Ort ändern, Teilen, Löschen.
 6. **Export** als Bottom Sheet.
 
 **Was „nativ“ hier konkret heißt (prüfbar)**
@@ -134,7 +151,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 - Hinweis im Druckdialog: „100 % / Tatsächliche Größe“, sonst passen die Karten nicht in Hüllen.
 - Proxys sind für private Runden. Auf offiziellen Turnieren sind sie nicht erlaubt, auch nicht als Basic Land.
 
-## Risiken, die Phase 0 klären muss
+## Risiken (1–4 klärt Phase 0)
 
 1. **Kamera braucht HTTPS.** `npm run dev -- --host` über normales HTTP zeigt am iPhone **kein** Kamerabild. Entwicklung deshalb mit `@vitejs/plugin-basic-ssl` (Zertifikatswarnung einmal bestätigen).
 2. **Wiederholte Kamera-Abfrage.** Als Homescreen-App hat iOS bei Hash-Wechseln erneut gefragt (WebKit-Bug 215884). Gegenmittel: kein Hash-Routing, ein einziger Kamera-Stream für die ganze App, Kamera-Element bleibt beim Screenwechsel bestehen.
@@ -142,6 +159,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 4. **Bildausschnitt und Drehung.** Prüfen, ob iOS der Web-App 4:3 liefert und ob der Ausschnitt der Kamera-App bei 1x entspricht; ist er enger, Fidel zeigen. Für iPadOS 26 ist das bei Homescreen-Apps gemeldet (WebKit-Bug 299591). Am iPhone prüfen.
 5. **Datenverlust.** Safari löscht Speicher nach 7 Tagen ohne Nutzung, Homescreen-Apps sind laut WebKit ausgenommen. Beide haben getrennten Speicher. Im normalen Browser zeigt die App darum zuerst „Zum Home-Bildschirm hinzufügen“.
 6. **Speicherdruck.** 4K-Leinwände können iOS überfordern. Immer nur ein Bild gleichzeitig rechnen, Leinwände danach freigeben, im Raster nur Vorschaubilder.
+7. **Standort (Phase 1).** Am iPhone prüfen, ob iOS die Homescreen-App bei jedem Start erneut nach dem Standort fragt. Wenn ja, einen Schalter „Standort merken“ einbauen.
 
 ## Phasen (je ein Review-Häppchen)
 
@@ -149,12 +167,14 @@ Pro Phase: lokal committen, `code-reviewer`, Test am echten iPhone. Push und Dep
 
 **Phase 0 – Machbarkeit.** Eine fest eingebaute 2015er-Karte von Scryfall, Karte bildschirmbreit mit ausgeschnittenem Fenster, Kamera dahinter, Auslöser erzeugt ein Kartenbild. Noch hässlich. *Fertig, wenn:* auf dem iPhone **vom Homescreen aus** der Bildausschnitt im gespeicherten PNG exakt dem auf dem Bildschirm entspricht und Risiken 1–4 abgehakt sind. Für den Homescreen-Test ist ein früher Push auf GitHub Pages nötig: vorher Fidel fragen.
 
-**Phase 1 – Der Kernmoment.** Kamera-Screen in Endqualität, Auslösen, Ergebnis, Speichern. *Fertig, wenn:* Fidel draußen drei Länder jagt und nichts dabei nach Website aussieht.
+**Phase 1 – Der Kernmoment.** Kamera-Screen in Endqualität, Auslösen, Ergebnis, Speichern samt Standort (sonst fehlt er den ersten Karten). *Fertig, wenn:* Fidel draußen drei Länder jagt und nichts dabei nach Website aussieht.
 
 **Phase 2 – Kartenwahl.** Alle fünf Länder, vier Rahmentypen, Sets mit Suche, Zwischenspeicher, letzte Auswahl gemerkt. *Fertig, wenn:* je Rahmentyp drei Karten aus verschiedenen Sets ein sauberes Fenster ohne Artwork-Reste zeigen und zuletzt genutzte Karten im Flugmodus funktionieren.
 
 **Phase 3 – Sammlung.** Raster, Detail, Ort, Löschen mit Rückgängig. *Fertig, wenn:* 100 Testkarten ruckelfrei scrollen und alles einen Neustart übersteht.
 
-**Phase 4 – Export und Sicherung.** Alle drei Ausgaben, dazu Sicherung als Datei und Wiederherstellen. *Fertig, wenn:* ein ausgedruckter Bogen mit dem Lineal 63 × 88 mm misst, eine Karte in eine Hülle passt und eine Sicherung sich nach dem Löschen der App vollständig einlesen lässt.
+**Phase 4 – Orte und Weltkarte.** Weltkarte mit Stapeln, Standort von Hand setzen und ändern. *Fertig, wenn:* 100 Testkarten auf der Weltkarte flüssig zoomen, eine Karte ohne Standort nachträglich einen bekommt und die App mit abgelehntem Standort ohne Einschränkung läuft.
 
-**Phase 5 – 9,99-€-Prüfung.** Liste „Was nativ heißt“ Punkt für Punkt am iPhone durchgehen, Icon, Startbild, Fehlerfälle (kein Netz, Kamera abgelehnt, Speicher voll). *Fertig, wenn:* jeder Punkt abgehakt oder bewusst gestrichen ist.
+**Phase 5 – Export und Sicherung.** Alle drei Ausgaben, dazu Sicherung als Datei und Wiederherstellen. *Fertig, wenn:* ein ausgedruckter Bogen mit dem Lineal 63 × 88 mm misst, eine Karte in eine Hülle passt und eine Sicherung sich nach dem Löschen der App vollständig einlesen lässt.
+
+**Phase 6 – 9,99-€-Prüfung.** Liste „Was nativ heißt“ Punkt für Punkt am iPhone durchgehen, Icon, Startbild, Fehlerfälle (kein Netz, Kamera abgelehnt, Speicher voll). *Fertig, wenn:* jeder Punkt abgehakt oder bewusst gestrichen ist.
