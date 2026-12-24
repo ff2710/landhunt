@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCameraState, startCamera, subscribeCamera } from "./camera";
-import { CARD_URL, composeCard, grabFrame, loadCardWithHole, releaseCanvas, toBlob } from "./card";
+import { CARD_URL, composeCard, drawPreview, grabFrame, loadCardWithHole, releaseCanvas, toBlob } from "./card";
 import { Diagnostics } from "./Diagnostics";
 import { FRAME_2015, SCAN } from "./frames";
-import { cameraBox, cardRectInPhoto, percentOf, photoAreaRect, type Rect, type Size } from "./geometry";
+import { cardRectInPhoto, percentOf, photoAreaRect, type Rect, type Size } from "./geometry";
 import { shareFile } from "./share";
 
-// Die Vorschau rechnet in Karten-Pixeln und gibt Prozente an CSS weiter.
-// So stimmt sie bei jeder Bildschirmgröße.
+// Lage der Fotofläche auf der Karte, als Prozente für CSS. So stimmt sie bei jeder Bildschirmgröße.
+// Welchen Ausschnitt des Kamerabilds sie zeigt, rechnet drawPreview.
 const CARD: Rect = { x: 0, y: 0, ...SCAN };
 const PHOTO_AREA = photoAreaRect(CARD, FRAME_2015);
-const CAMERA_BOX = percentOf(cameraBox(CARD, FRAME_2015), PHOTO_AREA);
 
 type Result = { url: string; card: Blob; photo: Blob };
 
@@ -19,6 +18,7 @@ const button = "min-h-11 whitespace-nowrap rounded-full bg-neutral-800 px-4 text
 export function App() {
   const camera = useSyncExternalStore(subscribeCamera, getCameraState);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const previewRef = useRef<HTMLCanvasElement>(null);
   const cardSlotRef = useRef<HTMLDivElement>(null);
   const [videoSize, setVideoSize] = useState<Size | null>(null);
   const [card, setCard] = useState<HTMLCanvasElement | null>(null);
@@ -54,7 +54,26 @@ export function App() {
     };
     play();
     document.addEventListener("visibilitychange", play);
-    return () => document.removeEventListener("visibilitychange", play);
+    video.addEventListener("pause", play); // z. B. nach Kontrollzentrum oder Anruf
+    return () => {
+      document.removeEventListener("visibilitychange", play);
+      video.removeEventListener("pause", play);
+    };
+  }, [camera.stream]);
+
+  // Vorschau: jedes neue Kamerabild auf die Leinwand zeichnen, solange die Kamera läuft.
+  useEffect(() => {
+    if (!camera.stream) return;
+    let request = 0;
+    const draw = () => {
+      request = requestAnimationFrame(draw);
+      const video = videoRef.current;
+      const canvas = previewRef.current;
+      if (video && canvas && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+        drawPreview(canvas, video, FRAME_2015);
+    };
+    draw();
+    return () => cancelAnimationFrame(request);
   }, [camera.stream]);
 
   useEffect(() => {
@@ -118,9 +137,9 @@ export function App() {
             playsInline
             onLoadedMetadata={readVideoSize}
             onResize={readVideoSize}
-            className="absolute max-w-none object-cover"
-            style={{ ...CAMERA_BOX, visibility: videoSize ? "visible" : "hidden" }}
+            className="absolute inset-0 size-full opacity-0"
           />
+          <canvas ref={previewRef} className="absolute inset-0 size-full" hidden={!videoSize} />
         </div>
         {/* Ebene 2: Karte mit Loch */}
         <div ref={cardSlotRef} className="pointer-events-none absolute inset-0 *:block *:size-full" />
@@ -133,7 +152,7 @@ export function App() {
             style={{ visibility: comparing ? "hidden" : "visible" }}
           />
         )}
-        {showDiagnostics && <Diagnostics camera={camera} video={videoRef.current} startSize={videoSize} />}
+        {showDiagnostics && <Diagnostics camera={camera} videoSize={videoSize} />}
         {camera.status === "error" && !result && (
           <Notice text={camera.error ?? ""} action="Kamera starten" onAction={() => void startCamera()} />
         )}

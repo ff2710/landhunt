@@ -1,5 +1,5 @@
 import { SCAN, type Frame } from "./frames";
-import { photoAreaRect, windowRect, type Rect } from "./geometry";
+import { cardRectInPhoto, photoAreaRect, windowRect, type Rect, type Size } from "./geometry";
 
 /** Phase 0: eine feste Karte. Swamp, Murders at Karlov Manor 282, Carlos Palma Cruchaga. */
 export const CARD_URL =
@@ -7,6 +7,7 @@ export const CARD_URL =
 
 /** Fertige Karte in doppelter Scan-Größe, das sind rund 600 dpi im Druck. */
 const EXPORT_SCALE = 2;
+const EXPORT_CARD: Rect = { x: 0, y: 0, w: SCAN.w * EXPORT_SCALE, h: SCAN.h * EXPORT_SCALE };
 
 function createCanvas(w: number, h: number) {
   const canvas = document.createElement("canvas");
@@ -32,6 +33,41 @@ export async function loadCardWithHole(url: string, frame: Frame): Promise<HTMLC
   return canvas;
 }
 
+/** Zeichnet den passenden Ausschnitt des Kamerabilds in das Fenster der Karte `card`. */
+function drawPhoto(
+  ctx: CanvasRenderingContext2D,
+  photo: CanvasImageSource,
+  cardInPhoto: Rect,
+  card: Rect,
+  frame: Frame,
+) {
+  const from = photoAreaRect(cardInPhoto, frame);
+  const to = photoAreaRect(card, frame);
+  ctx.drawImage(photo, from.x, from.y, from.w, from.h, to.x, to.y, to.w, to.h);
+}
+
+/**
+ * Zeichnet das laufende Kamerabild als Vorschau. Die Leinwand liegt genau auf der Fotofläche der Karte.
+ *
+ * Das <video> direkt zu zeigen geht nicht: iOS passt das Hochkantbild falsch ein und lässt links und
+ * rechts Streifen. Beim Zeichnen stimmt es, und Vorschau und Export benutzen so denselben Weg.
+ */
+export function drawPreview(canvas: HTMLCanvasElement, video: HTMLVideoElement, frame: Frame) {
+  const size: Size = { w: video.videoWidth, h: video.videoHeight };
+  const ctx = canvas.getContext("2d");
+  if (!size.w || !size.h || !ctx) return;
+  const card = EXPORT_CARD;
+  const area = photoAreaRect(card, frame);
+  const w = Math.round(area.w);
+  const h = Math.round(area.h);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  ctx.setTransform(1, 0, 0, 1, -area.x, -area.y);
+  drawPhoto(ctx, video, cardRectInPhoto(card, frame, size), card, frame);
+}
+
 /** Kopiert das aktuelle, volle Kamerabild. */
 export function grabFrame(video: HTMLVideoElement): HTMLCanvasElement {
   const { canvas, ctx } = createCanvas(video.videoWidth, video.videoHeight);
@@ -46,12 +82,10 @@ export function composeCard(
   cardRect: Rect,
   frame: Frame,
 ): HTMLCanvasElement {
-  const out: Rect = { x: 0, y: 0, w: SCAN.w * EXPORT_SCALE, h: SCAN.h * EXPORT_SCALE };
+  const out = EXPORT_CARD;
   const { canvas, ctx } = createCanvas(out.w, out.h);
   ctx.imageSmoothingQuality = "high";
-  const from = photoAreaRect(cardRect, frame);
-  const to = photoAreaRect(out, frame);
-  ctx.drawImage(photo, from.x, from.y, from.w, from.h, to.x, to.y, to.w, to.h);
+  drawPhoto(ctx, photo, cardRect, out, frame);
   ctx.drawImage(card, 0, 0, out.w, out.h);
   return canvas;
 }

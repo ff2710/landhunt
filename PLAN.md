@@ -157,6 +157,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 2. **Wiederholte Kamera-Abfrage.** Als Homescreen-App hat iOS bei Hash-Wechseln erneut gefragt (WebKit-Bug 215884). Gegenmittel: kein Hash-Routing, ein einziger Kamera-Stream für die ganze App, Kamera-Element bleibt beim Screenwechsel bestehen.
 3. **Rückkehr aus dem Hintergrund.** iOS hält den Stream an. Bei `visibilitychange` prüfen und still neu starten.
 4. **Bildausschnitt und Drehung.** Prüfen, ob iOS der Web-App 4:3 liefert und ob der Ausschnitt der Kamera-App bei 1x entspricht; ist er enger, Fidel zeigen. Für iPadOS 26 ist das bei Homescreen-Apps gemeldet (WebKit-Bug 299591). Am iPhone prüfen.
+   **Befund 24.12.2026:** iOS liefert 1440 × 1920 und denselben Ausschnitt wie die Kamera-App. Ein direkt gezeigtes `<video>` schrumpft iOS aber auf drei Viertel der Breite (Streifen links und rechts). Darum wird die Vorschau auf eine Leinwand gezeichnet, mit derselben Funktion wie der Export.
 5. **Datenverlust.** Safari löscht Speicher nach 7 Tagen ohne Nutzung, Homescreen-Apps sind laut WebKit ausgenommen. Beide haben getrennten Speicher. Im normalen Browser zeigt die App darum zuerst „Zum Home-Bildschirm hinzufügen“.
 6. **Speicherdruck.** 4K-Leinwände können iOS überfordern. Immer nur ein Bild gleichzeitig rechnen, Leinwände danach freigeben, im Raster nur Vorschaubilder.
 7. **Standort (Phase 1).** Am iPhone prüfen, ob iOS die Homescreen-App bei jedem Start erneut nach dem Standort fragt. Wenn ja, einen Schalter „Standort merken“ einbauen.

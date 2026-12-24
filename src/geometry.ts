@@ -25,22 +25,15 @@ export function photoAreaRect(card: Rect, frame: Rect): Rect {
 }
 
 /**
- * Der Rahmen, den das Kamerabild mindestens füllt: so breit wie die Karte, so hoch wie das Fenster,
- * Mitte auf Fenstermitte. Die Vorschau legt das Video mit `object-fit: cover` hinein. So muss sie
- * die Bildgröße nicht kennen, denn die meldet iOS beim Start nicht immer richtig.
+ * Lage des ganzen Kamerabilds hinter der Karte: so breit wie die Karte, Bildmitte auf Fenstermitte.
+ * Vergrößert wird nur, wenn das Bild sonst das Fenster nicht füllen würde (sehr breites Querformat).
  */
-export function cameraBox(card: Rect, frame: Rect): Rect {
-  const area = photoAreaRect(card, frame);
-  return { x: area.x + area.w / 2 - card.w / 2, y: area.y, w: card.w, h: area.h };
-}
-
-/** Lage des ganzen Kamerabilds hinter der Karte. Rechnet wie `object-fit: cover` in `cameraBox`. */
 export function cameraRect(card: Rect, frame: Rect, photo: Size): Rect {
-  const box = cameraBox(card, frame);
-  const scale = Math.max(box.w / photo.w, box.h / photo.h);
+  const area = photoAreaRect(card, frame);
+  const scale = Math.max(card.w / photo.w, area.h / photo.h);
   const w = photo.w * scale;
   const h = photo.h * scale;
-  return { x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2, w, h };
+  return { x: area.x + area.w / 2 - w / 2, y: area.y + area.h / 2 - h / 2, w, h };
 }
 
 /** Lage der Karte in Pixeln des Kamerabilds. Darf über das Bild hinausragen. */

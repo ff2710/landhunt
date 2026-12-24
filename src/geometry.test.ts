@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FRAME_2015, SCAN } from "./frames";
-import { cameraBox, cameraRect, cardRectInPhoto, percentOf, photoAreaRect, windowRect, type Rect } from "./geometry";
+import { cameraRect, cardRectInPhoto, percentOf, photoAreaRect, windowRect, type Rect } from "./geometry";
 
 const screenCard: Rect = { x: 0, y: 60, w: 390, h: (390 * SCAN.h) / SCAN.w };
 const portrait = { w: 1440, h: 1920 };
@@ -42,17 +42,6 @@ describe("cameraRect", () => {
       expect(camera.y + camera.h).toBeGreaterThanOrEqual(area.y + area.h - 1e-6);
     },
   );
-});
-
-describe("cameraBox", () => {
-  it("ist kartenbreit, fensterhoch und auf das Fenster zentriert, ohne die Bildgröße zu kennen", () => {
-    const box = cameraBox(screenCard, FRAME_2015);
-    const area = photoAreaRect(screenCard, FRAME_2015);
-    expect(box.w).toBeCloseTo(390);
-    expect(box.h).toBeCloseTo(area.h);
-    expect(center(box).x).toBeCloseTo(center(area).x);
-    expect(center(box).y).toBeCloseTo(center(area).y);
-  });
 });
 
 describe("cardRectInPhoto", () => {
