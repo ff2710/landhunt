@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #000;
+  color: #fff;
+  font-family: -apple-system, system-ui, sans-serif;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Bildschirmbreite Karte. Nur wenn der Bildschirm zu niedrig ist (Querformat, Desktop), wird sie kleiner. */
+.card-box {
+  --controls: 120px;
+  aspect-ratio: 744 / 1040;
+  width: min(
+    100vw,
+    (100dvh - var(--controls) - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 744 / 1040
+  );
+}
