@@ -78,3 +78,27 @@ input {
     transition: opacity 0.25s;
   }
 }
+
+/* Dauer passend zu CLOSE_MS in Sheet.tsx */
+.sheet {
+  will-change: transform;
+  transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* Verlängerung nach unten, falls das Sheet über die Kante gezogen wird */
+.sheet::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 200px;
+  background: inherit;
+}
+
+input[type="search"]::-webkit-search-decoration {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    transition: none;
+  }
+}

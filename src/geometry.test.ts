@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { FRAME_2015, SCAN } from "./frames";
+import { FRAME_IDS, frameOf, FRAMES, SCAN } from "./frames";
 import { cameraRect, cardRectInPhoto, percentOf, photoAreaRect, windowRect, type Rect } from "./geometry";
 
+const FRAME_2015 = FRAMES["2015"];
 const screenCard: Rect = { x: 0, y: 60, w: 390, h: (390 * SCAN.h) / SCAN.w };
 const portrait = { w: 1440, h: 1920 };
 const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -9,9 +10,9 @@ const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 describe("windowRect", () => {
   it("trifft die ausgemessenen Pixel des Scans", () => {
     const win = windowRect({ x: 0, y: 0, ...SCAN }, FRAME_2015);
-    expect(win.x).toBeCloseTo(58);
-    expect(win.y).toBeCloseTo(117);
-    expect(win.x + win.w).toBeCloseTo(687);
+    expect(win.x).toBeCloseTo(56);
+    expect(win.y).toBeCloseTo(116);
+    expect(win.x + win.w).toBeCloseTo(689);
     expect(win.y + win.h).toBeCloseTo(578);
   });
 });
@@ -70,5 +71,24 @@ describe("percentOf", () => {
       width: "50%",
       height: "25%",
     });
+  });
+});
+
+describe("alle Rahmen", () => {
+  it.each(FRAME_IDS)("%s: Das Kamerabild füllt das Fenster, unvergrößert und mittig", (id) => {
+    const camera = cameraRect(screenCard, FRAMES[id], portrait);
+    const area = photoAreaRect(screenCard, FRAMES[id]);
+    expect(camera.w).toBeCloseTo(screenCard.w);
+    expect(center(camera).y).toBeCloseTo(center(area).y);
+    expect(camera.y).toBeLessThanOrEqual(area.y);
+    expect(camera.y + camera.h).toBeGreaterThanOrEqual(area.y + area.h);
+  });
+});
+
+describe("frameOf", () => {
+  it("kennt die abweichenden Scans der ältesten Sets, aber nur beim Rahmen 1993", () => {
+    expect(frameOf({ set: "lea", frame: "1993" })).not.toEqual(FRAMES["1993"]);
+    expect(frameOf({ set: "4ed", frame: "1993" })).toEqual(FRAMES["1993"]);
+    expect(frameOf({ set: "lea", frame: "2015" })).toEqual(FRAMES["2015"]);
   });
 });

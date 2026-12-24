@@ -4,7 +4,6 @@ import { getCameraState, startCamera, subscribeCamera } from "./camera";
 import {
   composeCard,
   cutHole,
-  FIXED_CARD,
   grabFrame,
   loadCard,
   makeThumbnail,
@@ -12,16 +11,26 @@ import {
   renderCapture,
   toBlob,
 } from "./card";
-import { addLocation, getCard, getLatestCapture, saveCapture, type Capture, type SavedCard } from "./db";
-import { FRAMES } from "./frames";
+import { CardPicker, LAND_COLORS } from "./CardPicker";
+import {
+  addLocation,
+  getCard,
+  getLatestCapture,
+  saveCapture,
+  type Capture,
+  type CardInfo,
+  type SavedCard,
+} from "./db";
+import { frameOf } from "./frames";
 import { cardRectInPhoto, type Rect, type Size } from "./geometry";
 import { CARD, LiveCard } from "./LiveCard";
 import { locate } from "./location";
+import type { Land } from "./scryfall";
+import { readSelection, writeSelection } from "./selection";
 import { shareFile } from "./share";
 import { MOVE_MS, ShotCard, type Pose } from "./ShotCard";
 import { useVisibleArea } from "./useVisibleArea";
 
-const FRAME = FRAMES[FIXED_CARD.frame];
 const PANEL_HEIGHT = 168;
 /** Bei offener Tastatur fällt der Abstand zum unteren Bildschirmrand weg. */
 const PANEL_HEIGHT_TYPING = 130;
@@ -30,6 +39,8 @@ const THUMB_WIDTH = 46;
 /** Frisch ausgelöst, noch nicht behalten. */
 type Draft = {
   createdAt: number;
+  /** Die Karte beim Auslösen, auch wenn danach noch eine andere fertig lädt */
+  card: SavedCard;
   /** Volles Kamerabild. Bleibt bis zum Behalten oder Verwerfen, damit ein Fehler es nicht verliert. */
   picture: HTMLCanvasElement;
   /** Dasselbe als JPEG, läuft ab dem Auslösen nebenher */
@@ -49,7 +60,14 @@ export function CameraScreen() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const thumbRef = useRef<HTMLButtonElement>(null);
   const [card, setCard] = useState<{ saved: SavedCard; holed: HTMLCanvasElement } | null>(null);
+  /** Die gewünschte Karte. `card` zieht nach, sobald sie geladen ist. */
+  const [wanted, setWanted] = useState<CardInfo>(readSelection);
   const [cardFailed, setCardFailed] = useState(false);
+  const newestSelection = useRef(0);
+  const holedRef = useRef<HTMLCanvasElement | null>(null);
+  const cardBoxRef = useRef<HTMLDivElement>(null);
+  /** Oberkante der Kartenwahl, `null` wenn sie zu ist */
+  const [pickerTop, setPickerTop] = useState<number | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   const [last, setLast] = useState<Kept | null>(null);
@@ -59,20 +77,50 @@ export function CameraScreen() {
 
   const held = shot?.pose === "held" ? shot : null;
 
-  const loadFixedCard = useCallback(async () => {
+  const frame = frameOf(card?.saved ?? wanted);
+  const cardStatus = cardFailed ? "failed" : card?.saved.cardId === wanted.cardId ? "shown" : "loading";
+
+  /** Wechselt die Karte. Bis die neue da ist, bleibt die alte stehen. Bei schnellem Tippen gilt die letzte. */
+  const select = useCallback(async (info: CardInfo) => {
+    const request = ++newestSelection.current;
+    setWanted(info);
     setCardFailed(false);
     try {
-      const saved = await loadCard(FIXED_CARD);
-      setCard({ saved, holed: await cutHole(saved) });
+      const saved = await loadCard(info);
+      if (request !== newestSelection.current) return;
+      const holed = await cutHole(saved);
+      if (request !== newestSelection.current) return releaseCanvas(holed);
+      const old = holedRef.current;
+      holedRef.current = holed;
+      setCard({ saved, holed });
+      writeSelection(saved);
+      if (old) setTimeout(() => releaseCanvas(old), 1000); // erst wenn sie sicher nicht mehr zu sehen ist
     } catch {
-      setCardFailed(true);
+      if (request === newestSelection.current) setCardFailed(true);
     }
   }, []);
 
   useEffect(() => {
-    void loadFixedCard();
+    void select(readSelection());
     if (getCameraState().requests === 0) void startCamera();
-  }, [loadFixedCard]);
+  }, [select]);
+
+  function openPicker() {
+    const box = cardBoxRef.current?.getBoundingClientRect();
+    if (!box) return;
+    setMessage(null);
+    // Knapp unter dem Fenster, damit man die Kamera weiter sieht
+    setPickerTop(Math.round(box.top + box.height * 0.58));
+  }
+
+  const closePicker = useCallback(() => {
+    setPickerTop(null);
+    // Ließ sich die neue Karte nicht laden, gilt wieder die, die zu sehen ist.
+    if (cardFailed && card) {
+      setWanted(card.saved);
+      setCardFailed(false);
+    }
+  }, [cardFailed, card]);
 
   // Letzte Aufnahme vom Gerät holen
   useEffect(() => {
@@ -101,12 +149,12 @@ export function CameraScreen() {
     try {
       const picture = grabFrame(video);
       const photoSize = { w: picture.width, h: picture.height };
-      const cardRect = cardRectInPhoto(CARD, FRAME, photoSize);
-      const canvas = composeCard(picture, card.holed, cardRect, FRAME);
+      const cardRect = cardRectInPhoto(CARD, frame, photoSize);
+      const canvas = composeCard(picture, card.holed, cardRect, frame);
       // Das Speichern des Kamerabilds läuft nebenher, damit die Karte sofort reagiert.
       const photo = toBlob(picture, "image/jpeg");
       photo.catch(() => {}); // wird in keep() behandelt
-      const draft = { createdAt: Date.now(), picture, photo, photoSize, cardRect };
+      const draft = { createdAt: Date.now(), card: card.saved, picture, photo, photoSize, cardRect };
       setShot({ id: crypto.randomUUID(), canvas, from: "screen", pose: "held", draft });
     } catch {
       setMessage("Die Aufnahme hat nicht geklappt. Versuch es noch einmal.");
@@ -132,19 +180,19 @@ export function CameraScreen() {
   }
 
   async function keep(current: Shot, draft: Draft, place: string) {
-    if (!card || busy) return;
+    if (busy) return;
     setBusy(true);
     setMessage(null);
     const { canvas } = current;
     let capture: Capture;
     let thumbnail: string;
     try {
-      const { createdAt, picture, photoSize, cardRect } = draft;
+      const { createdAt, card, picture, photoSize, cardRect } = draft;
       const photo = await draft.photo.catch(() => toBlob(picture, "image/jpeg"));
       thumbnail = makeThumbnail(canvas, THUMB_WIDTH * 3);
-      capture = { id: current.id, createdAt, photo, photoSize, cardRect, cardId: card.saved.cardId };
+      capture = { id: current.id, createdAt, photo, photoSize, cardRect, cardId: card.cardId };
       if (place) capture.place = place;
-      await saveCapture(capture, card.saved);
+      await saveCapture(capture, card);
       releaseCanvas(picture);
     } catch (error) {
       const full = error instanceof DOMException && error.name === "QuotaExceededError";
@@ -162,7 +210,7 @@ export function CameraScreen() {
     void rememberLocation(capture);
     await send(current, "thumb");
     if (last) releaseCanvas(last.canvas);
-    setLast({ capture, card: card.saved, canvas, thumbnail });
+    setLast({ capture, card: draft.card, canvas, thumbnail });
   }
 
   /** Trägt den Standort nach. Die Karte ist da schon gespeichert. */
@@ -189,29 +237,30 @@ export function CameraScreen() {
   return (
     <main className="fixed inset-0 overflow-hidden bg-black">
       <div className="absolute inset-0 flex flex-col items-center pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
-        <div className="card-box relative shrink-0">
+        <div ref={cardBoxRef} className="card-box relative shrink-0">
           <LiveCard
             camera={camera}
             videoRef={videoRef}
             card={card?.holed ?? null}
-            frame={FRAME}
+            frame={frame}
             paused={held !== null}
             onReadyChange={setCameraReady}
           />
           {camera.status === "error" ? (
             <Notice text={camera.error ?? ""} action="Kamera starten" onAction={() => void startCamera()} />
           ) : (
-            cardFailed && (
+            cardFailed &&
+            pickerTop === null && (
               <Notice
                 text="Die Karte konnte nicht geladen werden. Bist du online?"
                 action="Noch einmal laden"
-                onAction={() => void loadFixedCard()}
+                onAction={() => void select(wanted)}
               />
             )
           )}
         </div>
 
-        <div className="relative flex w-full flex-1 items-center justify-between px-8" inert={held !== null}>
+        <div className="relative flex w-full flex-1 items-center justify-between px-8" inert={held !== null || pickerTop !== null}>
           {message && !held && (
             <p role="alert" className="fade-in absolute inset-x-8 top-1 text-center text-[13px] text-neutral-300">
               {message}
@@ -244,10 +293,33 @@ export function CameraScreen() {
           >
             <span className="size-[60px] rounded-full bg-white transition-transform duration-100 motion-safe:group-active:scale-90 motion-reduce:group-active:opacity-70" />
           </button>
-          {/* Platz der Kartenwahl (Phase 2), hält den Auslöser in der Mitte */}
-          <span style={{ width: THUMB_WIDTH }} />
+          <button
+            type="button"
+            aria-label="Karte wählen"
+            onClick={openPicker}
+            className="pressable relative flex h-16 items-center justify-center after:absolute after:-inset-1"
+            style={{ width: THUMB_WIDTH }}
+          >
+            <CardIcon color={LAND_COLORS[wanted.name as Land]} />
+            {card && cardStatus === "loading" && (
+              <span role="status" className="absolute top-full animate-pulse text-[13px] whitespace-nowrap motion-reduce:animate-none">
+                Lädt …
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {pickerTop !== null && (
+        <CardPicker
+          selected={wanted}
+          status={cardStatus}
+          onSelect={select}
+          onClosed={closePicker}
+          restingTop={pickerTop}
+          area={area}
+        />
+      )}
 
       <div
         className={`absolute inset-0 bg-neutral-800 transition-opacity duration-300 ${held ? "" : "pointer-events-none opacity-0"}`}
@@ -383,6 +455,17 @@ function LastPanel({ kept, onClose }: { kept: Kept; onClose: () => void }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** Zwei Karten hintereinander, das Fenster in der Farbe des gewählten Lands. */
+function CardIcon({ color }: { color: string }) {
+  return (
+    <svg viewBox="0 0 34 40" aria-hidden className="h-10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+      <path d="M10 6V4.5A2.5 2.5 0 0 1 12.5 2H29.5A2.5 2.5 0 0 1 32 4.5V29.5A2.5 2.5 0 0 1 29.5 32H27" opacity="0.55" />
+      <rect x="2" y="8" width="23" height="30" rx="2.5" />
+      <rect x="6" y="12.5" width="15" height="11" rx="1" fill={color} stroke="none" />
+    </svg>
   );
 }
 

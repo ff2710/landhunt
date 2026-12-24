@@ -52,7 +52,9 @@ Drei Ebenen: unten die Kamera, darüber die undurchsichtige Karte mit Loch, dar�
 
 Zu jedem Kartenrahmen gehört ein Rechteck: wo sitzt das Artwork? Es steht in `src/frames.ts` als Anteil von Breite und Höhe, eines **pro Rahmentyp**, nicht pro Karte. Die Werte werden in Phase 0 bzw. 2 an echten Scans ausgemessen, nicht geschätzt.
 
-Scryfall unterscheidet `frame:1993`, `1997`, `2003`, `2015`. v1 startet mit 2015, die drei anderen kommen in Phase 2. Unterstützt wird nur, was in `frames.ts` steht. Weicht ein Set trotz gleichem Rahmentyp ab, kommt es auf eine Ausschlussliste.
+Scryfall unterscheidet `frame:1993`, `1997`, `2003`, `2015`. v1 startet mit 2015, die drei anderen kommen in Phase 2. Unterstützt wird nur, was in `frames.ts` steht. Weicht ein Set trotz gleichem Rahmentyp ab, bekommt es ein eigenes Rechteck.
+
+**Befund 25.12.2026:** Die Scans mit Rahmen 1993 sind je Set anders beschnitten, das Fenster liegt bis zu 12 px woanders. Sieben Sets (u. a. Alpha, Beta, Unlimited, Revised) haben deshalb eigene Werte. Karten mit `extendedart` und `showcase` haben ein anders geformtes Fenster und fehlen in der Auswahl (15 Karten), ebenso unscharfe Scans.
 
 ### Auswahl
 
@@ -106,10 +108,11 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 
 ## Scryfall
 
-- Suche: `!"Swamp" t:basic game:paper lang:en frame:2015 -is:full -border:borderless`, `unique=prints`, alle Seiten laden. In Phase 0 an echten Treffern prüfen.
+- Suche: `!"Swamp" t:basic game:paper lang:en frame:2015 -is:full -is:extendedart -is:showcase -border:borderless`, `unique=prints`, alle Seiten laden. In Phase 0 an echten Treffern prüfen.
 - Bild: Format `png` (745 × 1040, transparente runde Ecken).
 - Header `Accept: application/json` setzen, den User-Agent im Browser **nicht** ändern.
 - Zwischen API-Anfragen 100 ms Pause. Trefferlisten mindestens 24 Stunden zwischenspeichern.
+- **Befund 25.12.2026:** Selten abgerufene PNGs (rund 2 MB) brauchen beim ersten Mal oft 5 bis 10 Sekunden, einmal waren es 35. Die Auswahl zeigt darum „Lädt …“ und wartet bis zu 45 Sekunden. Die letzten 30 benutzten Karten bleiben auf dem Gerät.
 - Bilder mit `crossOrigin="anonymous"` laden, sonst lässt sich die Leinwand nicht exportieren. Laut Doku ist CORS für die Bildserver gesetzt.
 - Regeln von Scryfall: Copyright- und Künstlerzeile nicht verdecken oder abschneiden, Bilder nicht verzerren oder umfärben, kein Wasserzeichen, keine Bezahlschranke, kein Scryfall-Logo.
 - Die Künstlerzeile nennt weiter den Künstler des Originals, nicht den Fotografen. Das ist beim Vorbild auch so. In den Karten-Details der App steht „Foto: eigene Aufnahme, Originalkarte illustriert von …“.

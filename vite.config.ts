@@ -17,6 +17,21 @@ export default defineConfig({
     basicSsl(),
     VitePWA({
       registerType: "autoUpdate",
+      workbox: {
+        // Kleine Bilder der Kartenwahl behalten, damit sie auch ohne Netz da sind
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/cards\.scryfall\.io\/small\//,
+            handler: "CacheFirst",
+            options: { cacheName: "rahmenbilder", expiration: { maxEntries: 40 } },
+          },
+          {
+            urlPattern: /^https:\/\/svgs\.scryfall\.io\/sets\//,
+            handler: "CacheFirst",
+            options: { cacheName: "setsymbole", expiration: { maxEntries: 300 } },
+          },
+        ],
+      },
       manifest: {
         name: "Landhunt",
         short_name: "Landhunt",
