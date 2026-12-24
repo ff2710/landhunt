@@ -19,10 +19,12 @@ import { CARD, LiveCard } from "./LiveCard";
 import { locate } from "./location";
 import { shareFile } from "./share";
 import { MOVE_MS, ShotCard, type Pose } from "./ShotCard";
-import { useKeyboardInset } from "./useKeyboardInset";
+import { useVisibleArea } from "./useVisibleArea";
 
 const FRAME = FRAMES[FIXED_CARD.frame];
 const PANEL_HEIGHT = 168;
+/** Bei offener Tastatur fällt der Abstand zum unteren Bildschirmrand weg. */
+const PANEL_HEIGHT_TYPING = 130;
 const THUMB_WIDTH = 46;
 
 /** Frisch ausgelöst, noch nicht behalten. */
@@ -53,6 +55,7 @@ export function CameraScreen() {
   const [last, setLast] = useState<Kept | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const area = useVisibleArea();
 
   const held = shot?.pose === "held" ? shot : null;
 
@@ -256,6 +259,7 @@ export function CameraScreen() {
             key={held.id}
             busy={busy}
             message={message}
+            keyboard={area.keyboard}
             onDiscard={() => void discard(held, held.draft!)}
             onKeep={(place) => void keep(held, held.draft!, place)}
           />
@@ -272,7 +276,8 @@ export function CameraScreen() {
               from={shot.from}
               pose={shot.pose}
               thumbRef={thumbRef}
-              panelHeight={PANEL_HEIGHT}
+              area={area}
+              panelHeight={area.keyboard > 0 ? PANEL_HEIGHT_TYPING : PANEL_HEIGHT}
             />
           )}
         </div>
@@ -281,20 +286,21 @@ export function CameraScreen() {
   );
 }
 
-const panel =
-  "fade-in absolute inset-x-0 bottom-0 z-10 mx-auto flex max-w-md flex-col justify-end gap-3 px-5 pb-[calc(var(--safe-bottom)+12px)]";
+const panel = "fade-in absolute inset-x-0 bottom-0 z-10 mx-auto flex max-w-md flex-col justify-end gap-3 px-5";
+const panelBottom = "pb-[calc(var(--safe-bottom)+12px)]";
 
 function KeepPanel(props: {
   busy: boolean;
   message: string | null;
+  keyboard: number;
   onDiscard: () => void;
   onKeep: (place: string) => void;
 }) {
   const [place, setPlace] = useState("");
-  const keyboard = useKeyboardInset();
+  const { keyboard } = props;
   return (
     <form
-      className={`${panel} bg-neutral-800 pt-3 transition-transform duration-200`}
+      className={`${panel} ${keyboard > 0 ? "pb-3" : panelBottom} bg-neutral-800 pt-3 transition-transform duration-200`}
       style={{ transform: `translateY(${-keyboard}px)` }}
       onSubmit={(event) => {
         event.preventDefault(); // „Fertig“ auf der Tastatur schließt nur die Tastatur
@@ -309,12 +315,16 @@ function KeepPanel(props: {
       <input
         value={place}
         onChange={(event) => setPlace(event.target.value)}
-        aria-label="Ort"
-        placeholder="Ort (optional)"
+        // iOS lässt die Seite sonst manchmal verschoben stehen. Verzögert, damit ein Tipp auf einen Knopf noch trifft.
+        onBlur={() => setTimeout(() => window.scrollTo(0, 0), 0)}
+        // Ohne das Wort „Ort“: Sonst hält iOS es für ein Adressfeld und bietet die eigene Adresse an.
+        aria-label="Wo war das?"
+        placeholder="Wo war das? (optional)"
+        name="landhunt-notiz"
         enterKeyHint="done"
         autoComplete="off"
         maxLength={80}
-        className="h-11 rounded-[12px] bg-white/10 px-4 text-[17px] outline-none placeholder:text-neutral-400 focus:bg-white/15"
+        className="h-11 rounded-[12px] bg-white/10 px-4 text-[17px] caret-white outline-none placeholder:text-neutral-400 focus:bg-white/15"
       />
       <div className="flex gap-3">
         <Button className="flex-1" disabled={props.busy} onClick={props.onDiscard}>
@@ -349,7 +359,7 @@ function LastPanel({ kept, onClose }: { kept: Kept; onClose: () => void }) {
 
   const place = capture.place ?? (capture.location ? "Standort gespeichert" : "Ohne Ort");
   return (
-    <div className={panel}>
+    <div className={`${panel} ${panelBottom}`}>
       <div className="text-center">
         <p className="truncate text-[17px] font-semibold">{place}</p>
         <p className="text-[13px] text-neutral-400">{dateFormat.format(capture.createdAt)}</p>

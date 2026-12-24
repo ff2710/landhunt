@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { CanvasSlot } from "./LiveCard";
+import type { VisibleArea } from "./useVisibleArea";
 
 /** So lange dauert der Flug einer Karte. */
 export const MOVE_MS = 600;
@@ -15,12 +16,13 @@ type Props = {
   from: Pose;
   pose: Pose;
   thumbRef: RefObject<HTMLElement | null>;
-  /** Platz, den die Bedienung unten braucht */
+  area: VisibleArea;
+  /** Platz, den die Bedienung unten im sichtbaren Bereich braucht */
   panelHeight: number;
 };
 
 /** Die aufgenommene Karte als Objekt. Bewegt sich mit einer Feder und lässt sich jederzeit umlenken. */
-export function ShotCard({ canvas, from, pose, thumbRef, panelHeight }: Props) {
+export function ShotCard({ canvas, from, pose, thumbRef, area, panelHeight }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
 
@@ -35,10 +37,12 @@ export function ShotCard({ canvas, from, pose, thumbRef, panelHeight }: Props) {
         const thumb = thumbRef.current.getBoundingClientRect();
         return `translate(${thumb.left - box.left}px, ${thumb.top - box.top}px) scale(${thumb.width / box.width})`;
       }
-      const space = window.innerHeight - box.top - panelHeight;
+      // Mitten in den sichtbaren Platz über der Bedienung, auch wenn die Tastatur offen ist
+      const top = Math.max(box.top, area.top);
+      const space = area.top + area.height - top - panelHeight;
       const scale = Math.min(0.88, (space - 16) / box.height);
       const x = (box.width * (1 - scale)) / 2;
-      const y = Math.max(8, (space - box.height * scale) / 2);
+      const y = top - box.top + Math.max(8, (space - box.height * scale) / 2);
       return `translate(${x}px, ${y}px) scale(${scale})`;
     };
 
@@ -49,11 +53,8 @@ export function ShotCard({ canvas, from, pose, thumbRef, panelHeight }: Props) {
       element.getBoundingClientRect(); // Startlage festschreiben, sonst gibt es keine Bewegung
       element.style.transition = "";
     }
-    const move = () => (element.style.transform = transformFor(pose));
-    move();
-    window.addEventListener("resize", move);
-    return () => window.removeEventListener("resize", move);
-  }, [from, pose, thumbRef, panelHeight]);
+    element.style.transform = transformFor(pose);
+  }, [from, pose, thumbRef, area, panelHeight]);
 
   // Verworfen: Die Karte legt sich zurück und gibt die Kamera wieder frei.
   useEffect(() => {

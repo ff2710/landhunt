@@ -19,6 +19,7 @@ iPhone-App für die „Basic Land Hunt“: Du suchst dir eine Magic-Basic-Land-K
 - Live-Kamera mit Kartenfenster, Auslöser, Ergebnis behalten oder verwerfen
 - Sammlung auf dem Gerät, mit Datum und Ort (Standort automatisch oder von Hand, dazu ein freier Ortsname)
 - Weltkarte: zoombare Übersicht, wo welche Karte gesammelt wurde
+- Einstellungen: Standort merken an oder aus
 - Export: Karte als Bild, Druckbogen als PDF, Einzelkarte mit Beschnitt
 - Sicherung der ganzen Sammlung als Datei, und Wiederherstellen
 
@@ -122,6 +123,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 4. **Sammlung.** Kartenraster, Filter nach Land, Mehrfachauswahl. Umschalter zwischen Raster und Weltkarte.
 5. **Karte im Detail.** Groß, wischen zur nächsten, Ort ändern, Teilen, Löschen.
 6. **Export** als Bottom Sheet.
+7. **Einstellungen** als Bottom Sheet, erreichbar aus der Sammlung. Der Kamera-Screen bleibt frei davon. Erster Punkt: „Standort merken“. Aus heißt: Die App fragt iOS gar nicht erst, schon gespeicherte Standorte bleiben. Hat iOS den Zugriff gesperrt, steht dort, wo man ihn in den iPhone-Einstellungen wieder erlaubt, denn das kann die App nicht selbst.
 
 **Was „nativ“ hier konkret heißt (prüfbar)**
 - Startet vom Homescreen ohne Browserleiste, mit eigenem Icon und Startbild, ohne weißes Aufblitzen
@@ -161,7 +163,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
    **Befund 24.12.2026:** iOS liefert 1440 × 1920 und denselben Ausschnitt wie die Kamera-App. Ein direkt gezeigtes `<video>` schrumpft iOS aber auf drei Viertel der Breite (Streifen links und rechts). Darum wird die Vorschau auf eine Leinwand gezeichnet, mit derselben Funktion wie der Export.
 5. **Datenverlust.** Safari löscht Speicher nach 7 Tagen ohne Nutzung, Homescreen-Apps sind laut WebKit ausgenommen. Beide haben getrennten Speicher. Im normalen Browser zeigt die App darum zuerst „Zum Home-Bildschirm hinzufügen“.
 6. **Speicherdruck.** 4K-Leinwände können iOS überfordern. Immer nur ein Bild gleichzeitig rechnen, Leinwände danach freigeben, im Raster nur Vorschaubilder.
-7. **Standort (Phase 1).** Am iPhone prüfen, ob iOS die Homescreen-App bei jedem Start erneut nach dem Standort fragt. Wenn ja, einen Schalter „Standort merken“ einbauen.
+7. **Standort (Phase 1).** Am iPhone prüfen, ob iOS die Homescreen-App bei jedem Start erneut nach dem Standort fragt. Der Schalter „Standort merken“ kommt mit den Einstellungen in Phase 3.
 
 ## Phasen (je ein Review-Häppchen)
 
@@ -173,7 +175,7 @@ Pro Phase: lokal committen, `code-reviewer`, Test am echten iPhone. Push und Dep
 
 **Phase 2 – Kartenwahl.** Alle fünf Länder, vier Rahmentypen, Sets mit Suche, Zwischenspeicher, letzte Auswahl gemerkt. *Fertig, wenn:* je Rahmentyp drei Karten aus verschiedenen Sets ein sauberes Fenster ohne Artwork-Reste zeigen und zuletzt genutzte Karten im Flugmodus funktionieren.
 
-**Phase 3 – Sammlung.** Raster, Detail, Ort, Löschen mit Rückgängig. *Fertig, wenn:* 100 Testkarten ruckelfrei scrollen und alles einen Neustart übersteht.
+**Phase 3 – Sammlung.** Raster, Detail, Ort, Löschen mit Rückgängig, Einstellungen. *Fertig, wenn:* „Standort merken“ wirkt, 100 Testkarten ruckelfrei scrollen und alles einen Neustart übersteht.
 
 **Phase 4 – Orte und Weltkarte.** Weltkarte mit Stapeln, Standort von Hand setzen und ändern. *Fertig, wenn:* 100 Testkarten auf der Weltkarte flüssig zoomen, eine Karte ohne Standort nachträglich einen bekommt und die App mit abgelehntem Standort ohne Einschränkung läuft.
 
