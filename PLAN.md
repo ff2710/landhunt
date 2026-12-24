@@ -154,6 +154,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 ## Risiken (1–4 klärt Phase 0)
 
 1. **Kamera braucht HTTPS.** `npm run dev -- --host` über normales HTTP zeigt am iPhone **kein** Kamerabild. Entwicklung deshalb mit `@vitejs/plugin-basic-ssl` (Zertifikatswarnung einmal bestätigen).
+   **Befund 24.12.2026:** Damit brach Safari am iPhone die Verbindung ab. Es klappte mit einem Zertifikat, das auf die IP-Adresse des Macs ausgestellt ist, und über GitHub Pages.
 2. **Wiederholte Kamera-Abfrage.** Als Homescreen-App hat iOS bei Hash-Wechseln erneut gefragt (WebKit-Bug 215884). Gegenmittel: kein Hash-Routing, ein einziger Kamera-Stream für die ganze App, Kamera-Element bleibt beim Screenwechsel bestehen.
 3. **Rückkehr aus dem Hintergrund.** iOS hält den Stream an. Bei `visibilitychange` prüfen und still neu starten.
 4. **Bildausschnitt und Drehung.** Prüfen, ob iOS der Web-App 4:3 liefert und ob der Ausschnitt der Kamera-App bei 1x entspricht; ist er enger, Fidel zeigen. Für iPadOS 26 ist das bei Homescreen-Apps gemeldet (WebKit-Bug 299591). Am iPhone prüfen.
@@ -166,7 +167,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 
 Pro Phase: lokal committen, `code-reviewer`, Test am echten iPhone. Push und Deploy entscheidet Fidel.
 
-**Phase 0 – Machbarkeit.** Eine fest eingebaute 2015er-Karte von Scryfall, Karte bildschirmbreit mit ausgeschnittenem Fenster, Kamera dahinter, Auslöser erzeugt ein Kartenbild. Noch hässlich. *Fertig, wenn:* auf dem iPhone **vom Homescreen aus** der Bildausschnitt im gespeicherten PNG exakt dem auf dem Bildschirm entspricht und Risiken 1–4 abgehakt sind. Für den Homescreen-Test ist ein früher Push auf GitHub Pages nötig: vorher Fidel fragen.
+**Phase 0 – Machbarkeit. ✓ Fertig am 24.12.2026, am iPhone vom Homescreen bestätigt.** Eine fest eingebaute 2015er-Karte von Scryfall, Karte bildschirmbreit mit ausgeschnittenem Fenster, Kamera dahinter, Auslöser erzeugt ein Kartenbild. Noch hässlich. *Fertig, wenn:* auf dem iPhone **vom Homescreen aus** der Bildausschnitt im gespeicherten PNG exakt dem auf dem Bildschirm entspricht und Risiken 1–4 abgehakt sind. Für den Homescreen-Test ist ein früher Push auf GitHub Pages nötig: vorher Fidel fragen.
 
 **Phase 1 – Der Kernmoment.** Kamera-Screen in Endqualität, Auslösen, Ergebnis, Speichern samt Standort (sonst fehlt er den ersten Karten). *Fertig, wenn:* Fidel draußen drei Länder jagt und nichts dabei nach Website aussieht.
 
