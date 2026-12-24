@@ -3,13 +3,14 @@ import { getCameraState, startCamera, subscribeCamera } from "./camera";
 import { CARD_URL, composeCard, grabFrame, loadCardWithHole, releaseCanvas, toBlob } from "./card";
 import { Diagnostics } from "./Diagnostics";
 import { FRAME_2015, SCAN } from "./frames";
-import { cameraRect, cardRectInPhoto, percentOf, photoAreaRect, type Rect, type Size } from "./geometry";
+import { cameraBox, cardRectInPhoto, percentOf, photoAreaRect, type Rect, type Size } from "./geometry";
 import { shareFile } from "./share";
 
 // Die Vorschau rechnet in Karten-Pixeln und gibt Prozente an CSS weiter.
 // So stimmt sie bei jeder Bildschirmgröße.
 const CARD: Rect = { x: 0, y: 0, ...SCAN };
 const PHOTO_AREA = photoAreaRect(CARD, FRAME_2015);
+const CAMERA_BOX = percentOf(cameraBox(CARD, FRAME_2015), PHOTO_AREA);
 
 type Result = { url: string; card: Blob; photo: Blob };
 
@@ -117,12 +118,8 @@ export function App() {
             playsInline
             onLoadedMetadata={readVideoSize}
             onResize={readVideoSize}
-            className="absolute max-w-none"
-            style={
-              videoSize
-                ? percentOf(cameraRect(CARD, FRAME_2015, videoSize), PHOTO_AREA)
-                : { visibility: "hidden" }
-            }
+            className="absolute max-w-none object-cover"
+            style={{ ...CAMERA_BOX, visibility: videoSize ? "visible" : "hidden" }}
           />
         </div>
         {/* Ebene 2: Karte mit Loch */}
@@ -136,7 +133,7 @@ export function App() {
             style={{ visibility: comparing ? "hidden" : "visible" }}
           />
         )}
-        {showDiagnostics && <Diagnostics camera={camera} videoSize={videoSize} />}
+        {showDiagnostics && <Diagnostics camera={camera} video={videoRef.current} startSize={videoSize} />}
         {camera.status === "error" && !result && (
           <Notice text={camera.error ?? ""} action="Kamera starten" onAction={() => void startCamera()} />
         )}

@@ -1,15 +1,24 @@
 import type { CameraState } from "./camera";
 import type { Size } from "./geometry";
 
+const describe = (size: Size | null) =>
+  size?.w ? `${size.w} × ${size.h} (${(size.h / size.w).toFixed(3)})` : "–";
+
 /** Nur für Phase 0: Werte, mit denen sich die Risiken 1–4 am iPhone abhaken lassen. */
-export function Diagnostics({ camera, videoSize }: { camera: CameraState; videoSize: Size | null }) {
+export function Diagnostics(props: {
+  camera: CameraState;
+  video: HTMLVideoElement | null;
+  startSize: Size | null;
+}) {
+  const { camera, video, startSize } = props;
   const track = camera.stream?.getVideoTracks()[0];
   const settings = track?.getSettings();
   const rows = [
     ["Vom Homescreen", matchMedia("(display-mode: standalone)").matches ? "ja" : "nein"],
     ["HTTPS", window.isSecureContext ? "ja" : "nein"],
     ["Kamera", track?.label || "–"],
-    ["Bild", videoSize ? `${videoSize.w} × ${videoSize.h} (${(videoSize.h / videoSize.w).toFixed(3)})` : "–"],
+    ["Bild jetzt", describe(video && { w: video.videoWidth, h: video.videoHeight })],
+    ["Bild gemeldet", describe(startSize)],
     ["Laut Kamera", settings ? `${settings.width} × ${settings.height}` : "–"],
     ["Kamera angefragt", `${camera.requests}×`],
     ["Bildschirm", `${window.innerWidth} × ${window.innerHeight}`],
