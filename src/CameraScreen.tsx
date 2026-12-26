@@ -206,10 +206,7 @@ export function CameraScreen() {
     const { id } = capture;
     const location = await locate(capture.createdAt);
     if (!location) return;
-    const stored = await addLocation(id, location).then(
-      () => true,
-      () => false,
-    );
+    const stored = await addLocation(id, location).catch(() => false);
     if (!stored) return;
     capture.location = location; // falls die Karte noch fliegt und erst gleich zur letzten wird
     showLocation(id, location);

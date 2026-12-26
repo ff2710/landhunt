@@ -28,7 +28,8 @@ export function CollectionScreen({ onClosed }: { onClosed: () => void }) {
   const [viewer, setViewer] = useState<{ id: string; ids: string[] | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exporting, setExporting] = useState<Item[] | null>(null);
-  const [editing, setEditing] = useState<Item | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = items?.find((item) => item.id === editingId);
 
   const visible = useMemo(() => (items ?? []).filter((item) => !land || item.card.name === land), [items, land]);
   const months = useMemo(() => groupByMonth(visible), [visible]);
@@ -192,7 +193,7 @@ export function CollectionScreen({ onClosed }: { onClosed: () => void }) {
           id={viewer.id}
           onChange={(id) => setViewer((current) => current && { ...current, id })}
           onClosed={() => setViewer(null)}
-          onEditPlace={setEditing}
+          onEditPlace={(item) => setEditingId(item.id)}
           onPrint={(item) => setExporting([item])}
           onDelete={deleteFromViewer}
         />
@@ -206,7 +207,7 @@ export function CollectionScreen({ onClosed }: { onClosed: () => void }) {
           }}
         />
       )}
-      {editing && <PlaceEditor item={editing} near={items ?? []} onClosed={() => setEditing(null)} />}
+      {editing && <PlaceEditor item={editing} near={items ?? []} onClosed={() => setEditingId(null)} />}
 
       {removed.length > 0 && (
         <div // In der Großansicht liegt der Hinweis über den Knöpfen, nicht auf ihnen

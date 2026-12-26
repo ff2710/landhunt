@@ -30,6 +30,13 @@ describe("parseContents", () => {
   it("lässt kaputte Einträge weg und behält den Rest", () => {
     const captures = [capture, null, { ...capture, id: "../böse" }, { ...capture, id: "aufnahme-2", cardRect: {} }, { ...capture, id: "aufnahme-3", cardId: "fehlt-0001" }];
     expect(parseContents(file({ captures })).captures.map(({ id }) => id)).toEqual(["aufnahme-1"]);
-    expect(parseContents(file({ cards: [{ ...card, frame: "1850" }] })).captures).toEqual([]);
+    for (const frame of ["1850", "toString"]) expect(parseContents(file({ cards: [{ ...card, frame }] })).captures).toEqual([]);
+  });
+
+  it("weist unmögliche Werte ab, die später die Anzeige stören würden", () => {
+    expect(parseContents(file({ captures: [{ ...capture, createdAt: 1e20 }] })).captures).toEqual([]);
+    expect(parseContents(file({ captures: [{ ...capture, photoSize: { w: 0, h: 4 } }] })).captures).toEqual([]);
+    const [kept] = parseContents(file({ captures: [{ ...capture, location: { lat: 200, lng: 9, source: "gps" } }] })).captures;
+    expect(kept).toEqual(capture);
   });
 });

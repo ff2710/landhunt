@@ -12,6 +12,7 @@ import {
   type CaptureInfo,
   type CardInfo,
   type Location,
+  type PlaceChange,
 } from "./db";
 
 export type Item = CaptureInfo & { card: CardInfo };
@@ -40,11 +41,14 @@ function subscribe(listener: () => void) {
 
 export const useCollection = () => useSyncExternalStore(subscribe, () => state);
 
+const goneIds = () => [...deleting, ...state.removed.map(({ id }) => id)];
+
 export async function loadCollection() {
+  const before = goneIds();
   try {
     const { captures, cards } = await listCollection();
     const byId = new Map(cards.map((card) => [card.cardId, card]));
-    const hidden = new Set(state.removed.map((item) => item.id));
+    const hidden = new Set([...before, ...goneIds()]);
     const items = captures.flatMap((capture) => {
       const card = byId.get(capture.cardId);
       return card && !hidden.has(capture.id) ? [{ ...capture, card }] : [];
@@ -56,7 +60,8 @@ export async function loadCollection() {
 }
 
 export function addItem(item: Item) {
-  update({ items: sorted([item, ...(state.items ?? []).filter(({ id }) => id !== item.id)]) });
+  if (!state.items) return void loadCollection(); // sonst sähe diese eine Karte wie die ganze Sammlung aus
+  update({ items: sorted([item, ...state.items.filter(({ id }) => id !== item.id)]) });
 }
 
 /** Trägt einen nachgekommenen Standort auch in der Anzeige nach. */
@@ -64,22 +69,30 @@ export function showLocation(id: string, location: Location) {
   update({ items: state.items && state.items.map((item) => (item.id === id ? { ...item, location } : item)) });
 }
 
-export async function changePlace(id: string, place: string | undefined, location: Location | undefined) {
-  await updatePlace(id, place, location);
+export async function changePlace(id: string, change: PlaceChange) {
+  const saved = await updatePlace(id, change);
+  if (!saved) throw new Error("Die Karte ist nicht mehr da.");
+  const { place, location } = saved;
   update({ items: state.items && state.items.map((item) => (item.id === id ? { ...item, place, location } : item)) });
 }
 
 /** So lange lässt sich Löschen rückgängig machen. */
 const UNDO_MS = 6000;
+/** Werden gerade vom Gerät gelöscht */
+const deleting = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 /** Nimmt Aufnahmen aus der Sammlung. Vom Gerät verschwinden sie erst, wenn die Zeit für „Rückgängig“ um ist. */
 export function removeItems(ids: string[]) {
-  finishRemoval();
+  clearTimeout(timer);
   const gone = new Set(ids);
   const items = state.items ?? [];
-  update({ items: items.filter(({ id }) => !gone.has(id)), removed: items.filter(({ id }) => gone.has(id)) });
-  timer = setTimeout(finishRemoval, UNDO_MS);
+  update({
+    items: items.filter(({ id }) => !gone.has(id)),
+    // Kurz nacheinander Gelöschtes kommt gemeinsam zurück
+    removed: [...state.removed, ...items.filter(({ id }) => gone.has(id))],
+  });
+  timer = setTimeout(() => void finishRemoval(), UNDO_MS);
 }
 
 export function undoRemoval() {
@@ -87,21 +100,27 @@ export function undoRemoval() {
   update({ items: sorted([...(state.items ?? []), ...state.removed]), removed: [] });
 }
 
-function finishRemoval() {
+/** Löscht Vorgemerktes jetzt endgültig. */
+export async function finishRemoval() {
   clearTimeout(timer);
   const { removed } = state;
   if (removed.length === 0) return;
   update({ removed: [] });
   const ids = removed.map(({ id }) => id);
-  deleteCaptures(ids).then(
-    () => ids.forEach(forgetThumb),
-    () => update({ items: sorted([...(state.items ?? []), ...removed]) }), // nicht gelöscht, also wieder zeigen
-  );
+  ids.forEach((id) => deleting.add(id));
+  try {
+    await deleteCaptures(ids);
+    ids.forEach(forgetThumb);
+  } catch {
+    update({ items: sorted([...(state.items ?? []), ...removed]) }); // nicht gelöscht, also wieder zeigen
+  } finally {
+    ids.forEach((id) => deleting.delete(id));
+  }
 }
 
 // Wer die App verlässt, meint es ernst. Sonst wären die Karten beim nächsten Start wieder da.
 if (typeof document !== "undefined")
-  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && finishRemoval());
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && void finishRemoval());
 
 // --- Bilder rechnen: immer nur eines gleichzeitig, sonst geht iOS der Speicher aus ---
 

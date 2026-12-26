@@ -11,7 +11,7 @@ iPhone-Web-App (Homescreen): Magic-Basic-Land wählen, Artwork-Fenster zeigt liv
 
 ## Stack
 
-React, Vite, TypeScript, Tailwind, `vite-plugin-pwa`, `idb`, `pdf-lib`, vitest. Weitere Pakete nur mit Begründung.
+React, Vite, TypeScript, Tailwind, `vite-plugin-pwa`, `idb`, `pdf-lib`, `maplibre-gl`, vitest. Weitere Pakete nur mit Begründung.
 
 ## Leitplanken
 

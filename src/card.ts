@@ -117,10 +117,13 @@ export function composeCard(
 
 /** Rechnet eine gespeicherte Aufnahme wieder zur fertigen Karte. */
 export async function renderCapture(capture: Capture, card: SavedCard): Promise<HTMLCanvasElement> {
-  const [photo, holed] = await Promise.all([decodeImage(capture.photo), cutHole(card)]);
-  const composed = composeCard(photo, holed, capture.cardRect, frameOf(card));
-  releaseCanvas(holed);
-  return composed;
+  const photo = await decodeImage(capture.photo);
+  const holed = await cutHole(card);
+  try {
+    return composeCard(photo, holed, capture.cardRect, frameOf(card));
+  } finally {
+    releaseCanvas(holed);
+  }
 }
 
 const THUMB_WIDTH = 360;
@@ -165,6 +168,13 @@ export function squareCard(card: HTMLCanvasElement, bleed: number): HTMLCanvasEl
   ctx.fillStyle = edgeColor(card);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(card, bleed, bleed);
+  // Die runden Ecken des Scans haben einen feinen hellen Saum. Er verschwindet unter der Rahmenfarbe.
+  const inset = card.width * 0.004;
+  const [w, h] = [card.width - 2 * inset, card.height - 2 * inset];
+  ctx.beginPath();
+  ctx.rect(0, 0, canvas.width, canvas.height);
+  ctx.roundRect(bleed + inset, bleed + inset, w, h, card.width * 0.052);
+  ctx.fill("evenodd");
   return canvas;
 }
 

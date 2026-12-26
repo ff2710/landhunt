@@ -24,7 +24,7 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
     setMessage(null);
     setWork({ kind: "create", share: 0 });
     try {
-      const blob = await createBackup(items, (share) => setWork({ kind: "create", share }));
+      const blob = await createBackup((share) => setWork({ kind: "create", share }));
       const date = new Date().toLocaleDateString("sv-SE"); // 2026-12-24
       setBackup({ blob, name: `landhunt-sicherung-${date}.zip` });
     } catch {

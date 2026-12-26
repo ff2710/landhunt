@@ -51,6 +51,11 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
     // eslint-disable-next-line -- nur beim Öffnen
   }, []);
 
+  // Bleibt über alle Renderings gleich, sonst risse eine laufende Geste ab
+  const onClosedRef = useRef(onClosed);
+  useLayoutEffect(() => {
+    onClosedRef.current = onClosed;
+  });
   const close = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
@@ -63,8 +68,8 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
       if (target && !calm()) card.animate({ transform: toRect(card, target) }, options);
       else card.animate({ opacity: 0 }, { ...options, duration: 200 });
     }
-    setTimeout(onClosed, options.duration);
-  }, [onClosed]);
+    setTimeout(() => onClosedRef.current(), options.duration);
+  }, []);
 
   // Karte mit dem Finger zurücklegen
   useEffect(() => {

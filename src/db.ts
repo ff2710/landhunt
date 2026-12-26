@@ -12,6 +12,8 @@ export type Capture = {
   /** Freier Ortsname */
   place?: string;
   location?: Location;
+  /** Von Hand entfernt: Ein verspäteter Standort vom iPhone wird dann nicht mehr eingetragen. */
+  locationRemoved?: boolean;
   photo: Blob;
   photoSize: Size;
   /** Lage der Karte relativ zum Kamerabild, darf darüber hinausragen */
@@ -119,13 +121,15 @@ export function saveCapture(capture: Capture, card: SavedCard): Promise<boolean>
   });
 }
 
-/** Trägt den Standort nach. Ein schon vorhandener Standort bleibt unangetastet. */
-export function addLocation(id: string, location: Location): Promise<void> {
+/** Trägt den Standort nach. Was von Hand gesetzt oder entfernt wurde, bleibt. Antwort: wurde er eingetragen? */
+export function addLocation(id: string, location: Location): Promise<boolean> {
   return withDb(async (db) => {
     const tx = db.transaction("captures", "readwrite");
     const capture = await tx.store.get(id);
-    if (capture && !capture.location) await tx.store.put({ ...capture, location });
+    const open = capture && !capture.location && !capture.locationRemoved;
+    if (open) await tx.store.put({ ...capture, location });
     await tx.done;
+    return Boolean(open);
   });
 }
 
@@ -184,16 +188,32 @@ export function listCollection(): Promise<{ captures: CaptureInfo[]; cards: Card
   });
 }
 
-/** Ändert Ortsname und Standort. `undefined` entfernt sie. */
-export function updatePlace(id: string, place: string | undefined, location: Location | undefined): Promise<void> {
+export type PlaceChange = {
+  /** Leer entfernt den Namen */
+  place: string;
+  /** `null` entfernt den Standort. Fehlt die Angabe, bleibt der gespeicherte, auch wenn er gerade erst eintraf. */
+  location?: Location | null;
+};
+
+/** Ändert Ortsname und Standort. Antwort ist die gespeicherte Aufnahme. */
+export function updatePlace(id: string, change: PlaceChange): Promise<Capture | undefined> {
   return withDb(async (db) => {
     const tx = db.transaction("captures", "readwrite");
     const capture = await tx.store.get(id);
     if (capture) {
-      const { place: _place, location: _location, ...rest } = capture;
-      await tx.store.put({ ...rest, ...(place && { place }), ...(location && { location }) });
+      if (change.place) capture.place = change.place;
+      else delete capture.place;
+      if (change.location) {
+        capture.location = change.location;
+        delete capture.locationRemoved;
+      } else if (change.location === null) {
+        delete capture.location;
+        capture.locationRemoved = true;
+      }
+      await tx.store.put(capture);
     }
     await tx.done;
+    return capture;
   });
 }
 

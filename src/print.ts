@@ -15,6 +15,14 @@ async function render(item: Item): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
+function squareAndRelease(canvas: HTMLCanvasElement, bleed: number): HTMLCanvasElement {
+  try {
+    return squareCard(canvas, bleed);
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
 /** Karten als PNG mit durchsichtigen runden Ecken. */
 export async function cardPng(item: Item): Promise<Blob> {
   const canvas = await render(item);
@@ -28,8 +36,7 @@ export async function cardPng(item: Item): Promise<Blob> {
 /** Eckige Karte mit Beschnitt in Rahmenfarbe, in Originalgröße bei 600 dpi. */
 export async function printServicePng(item: Item, bleedMm: number): Promise<Blob> {
   const canvas = await render(item);
-  const square = squareCard(canvas, bleedPixels(bleedMm));
-  releaseCanvas(canvas);
+  const square = squareAndRelease(canvas, bleedPixels(bleedMm));
   try {
     return await withDpi(await toBlob(square, "image/png"), PRINT_DPI);
   } finally {
@@ -39,7 +46,7 @@ export async function printServicePng(item: Item, bleedMm: number): Promise<Blob
 
 export const bleedPixels = (mm: number) => Math.round((mm / MM_PER_INCH) * PRINT_DPI);
 
-/** Schreibt die Druckauflösung in ein PNG. Ohne sie nehmen viele Programme 72 dpi an. */
+/** Schreibt die Druckauflösung in ein PNG und ersetzt eine vorhandene. Ohne sie nehmen viele Programme 72 dpi an. */
 export async function withDpi(png: Blob, dpi: number): Promise<Blob> {
   const HEADER_END = 33; // Signatur und IHDR sind immer 33 Bytes lang
   const chunk = new DataView(new ArrayBuffer(21));
@@ -50,7 +57,19 @@ export async function withDpi(png: Blob, dpi: number): Promise<Blob> {
   chunk.setUint32(12, perMeter);
   chunk.setUint8(16, 1);
   chunk.setUint32(17, crc32(new Uint8Array(chunk.buffer, 4, 13)));
-  return new Blob([png.slice(0, HEADER_END), chunk.buffer as ArrayBuffer, png.slice(HEADER_END)], { type: "image/png" });
+  const parts: BlobPart[] = [png.slice(0, HEADER_END), chunk.buffer as ArrayBuffer];
+  // Bis zu den Bilddaten durchgehen und eine Auflösung vom Browser weglassen
+  for (let at = HEADER_END; at < png.size; ) {
+    const head = new DataView(await png.slice(at, at + 8).arrayBuffer());
+    if (head.byteLength < 8 || head.getUint32(4) === 0x49444154) {
+      parts.push(png.slice(at)); // ab „IDAT“ alles unverändert
+      break;
+    }
+    const end = at + 12 + head.getUint32(0);
+    if (head.getUint32(4) !== 0x70485973) parts.push(png.slice(at, end));
+    at = end;
+  }
+  return new Blob(parts, { type: "image/png" });
 }
 
 /** Druckbogen: A4, je Seite 3 × 3 Karten in Originalgröße, dazu Schnittmarken. */
@@ -76,8 +95,7 @@ export async function sheetPdf(items: Item[], onProgress: Progress): Promise<Blo
       drawMarks();
     }
     const canvas = await render(item);
-    const square = squareCard(canvas, 0);
-    releaseCanvas(canvas);
+    const square = squareAndRelease(canvas, 0);
     const jpeg = await toBlob(square, "image/jpeg", 0.93).finally(() => releaseCanvas(square));
     const image = await pdf.embedJpg(await jpeg.arrayBuffer());
     const { x, y } = sheetSlot(index);

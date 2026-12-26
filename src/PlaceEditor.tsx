@@ -12,7 +12,9 @@ const HOME: [number, number] = [10.4, 51.2];
 /** Ortsname und Standort einer Karte. Die Weltkarte wandert unter einer festen Nadel. */
 export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]; onClosed: () => void }) {
   const [place, setPlace] = useState(item.place ?? "");
-  const [location, setLocation] = useState<Location | undefined>(item.location);
+  /** Nur was du hier änderst: neuer Standort oder `null` für entfernt */
+  const [change, setChange] = useState<Location | null>();
+  const location = change === undefined ? item.location : change;
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -27,20 +29,24 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
   useEffect(() => {
     if (!loaded) return;
     const { map } = loaded;
+    // Zoomen soll die Nadel nicht verschieben
+    map.touchZoomRotate.enable({ around: "center" });
+    map.scrollZoom.enable({ around: "center" });
+    map.doubleClickZoom.disable();
     const update = (event: { originalEvent?: unknown }) => {
       if (!event.originalEvent) return;
       const { lat, lng } = map.getCenter().wrap();
-      setLocation({ lat, lng, source: "manual" });
+      setChange({ lat, lng, source: "manual" });
     };
-    map.on("move", update);
-    return () => void map.off("move", update);
+    map.on("drag", update);
+    return () => void map.off("drag", update);
   }, [loaded]);
 
   async function save(close: () => void) {
     setFailed(false);
     setSaving(true);
     try {
-      await changePlace(item.id, place.trim() || undefined, location);
+      await changePlace(item.id, { place: place.trim(), location: change });
       close();
     } catch {
       setFailed(true);
@@ -95,12 +101,12 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
               </div>
             ) : (
               <>
-                <Pin set={location !== undefined} />
+                <Pin set={Boolean(location)} />
                 <div className="pointer-events-none absolute inset-x-4 bottom-[calc(var(--safe-bottom)+44px)] flex flex-col items-center gap-2">
                   {location ? (
                     <button
                       type="button"
-                      onClick={() => setLocation(undefined)}
+                      onClick={() => setChange(null)}
                       className="pressable pointer-events-auto h-11 rounded-full bg-page px-5 text-[15px] font-semibold text-danger shadow-lg ring-1 ring-line"
                     >
                       Standort entfernen

@@ -1,6 +1,6 @@
 # Landhunt – Bauplan v1
 
-_Stand: 24.12.2026_
+_Stand: 26.12.2026_
 
 ## Kontext
 
@@ -68,6 +68,7 @@ Gespeichert wird immer das **volle Kamerabild** plus die Position der Karte, nie
 Capture {
   id, createdAt, place?: string            // freier Ortsname
   location?: { lat, lng, accuracy?, source: "gps" | "manual" }
+  locationRemoved?: true      // von Hand entfernt, wird nicht wieder automatisch gesetzt
   photo: Blob                 // volles Kamerabild, JPEG
   photoSize: { w, h }
   cardRect: { x, y, w, h }    // Lage der Karte relativ zum Kamerabild, darf darüber hinausragen
@@ -93,7 +94,8 @@ Die Rechnerei (Bildschirm ↔ Kamerabild ↔ Karte) liegt als reine Funktionen i
 
 - Wie die Orte-Ansicht in Apple Fotos: Miniaturen der Karten auf der Weltkarte, nahe Karten werden zu einem Stapel mit Anzahl. Hineinzoomen löst Stapel auf, Antippen öffnet die Karte oder das Raster des Stapels.
 - Karten ohne Standort stehen als „Ohne Ort“ darunter, damit sie nicht verschwinden.
-- Vorschlag: `maplibre-gl` (flüssiges Zoomen, Stapel eingebaut), erst beim Öffnen geladen, mit Kartendaten von OpenFreeMap. Vor dem Bau prüfen: Nutzungsbedingungen, Quellenangabe, Größe des Pakets.
+- Gebaut mit `maplibre-gl`, erst beim Öffnen geladen, Kartendaten von OpenFreeMap (Stile `positron` und `dark`). Geprüft am 25.12.2026: frei nutzbar ohne Schlüssel, keine Zusage zur Verfügbarkeit. Die Quellenangabe setzt MapLibre selbst und muss sichtbar bleiben. Das Paket wiegt rund 270 KB gepackt.
+- Die Stapel rechnet `clusterPoints` in `src/geometry.ts`.
 - Der Kartendienst sieht, welchen Ausschnitt man anschaut, aber nicht die Sammlung. Ohne Netz bleibt die Sammlung voll benutzbar, die Weltkarte zeigt einen klaren Satz.
 
 ### Auflösung
@@ -136,7 +138,7 @@ Der Scryfall-Scan selbst hat 745 × 1040 px, auf 63 × 88 mm sind das 300 dpi. G
 - Kein Gummiband-Scrollen der ganzen Seite, keine Textmarkierung, kein Zoom bei Doppeltipp, kein graues Tap-Aufblitzen
 - Sofortige Reaktion beim Drücken. Tippflächen mindestens 44 × 44 px
 - Zurück per Wisch vom linken Rand
-- Hell- und Dunkelmodus, `prefers-reduced-motion` beachtet. Kamera und Ergebnis sind immer dunkel, wie in Apples Kamera-App
+- Hell- und Dunkelmodus, `prefers-reduced-motion` beachtet. Kamera, Ergebnis und Großansicht sind immer dunkel, wie in Apples Kamera-App. Die Schrift der Statusleiste ist in einer Web-App immer weiß, darum beginnen helle Seiten als Sheet unterhalb davon
 - Keine Ladekringel, wo ein Platzhalter reicht. Jeder leere Zustand und jeder Fehler hat einen klaren Satz und eine Aktion
 
 **Gestalterische Haltung:** Die Karte ist der Star, die Oberfläche hält sich zurück. Neutrale Flächen, Farbe kommt nur aus dem gewählten Land. Kein Fantasy-Pergament, keine Verlaufsorgie, keine Emojis als Icons, ein einheitliches Icon-Set. Eigenes App-Icon ohne Mana-Symbole und Magic-Logo.
@@ -177,6 +179,8 @@ Pro Phase: lokal committen, `code-reviewer`, Test am echten iPhone. Push und Dep
 **Phase 1 – Der Kernmoment.** Kamera-Screen in Endqualität, Auslösen, Ergebnis, Speichern samt Standort (sonst fehlt er den ersten Karten). *Fertig, wenn:* Fidel draußen drei Länder jagt und nichts dabei nach Website aussieht.
 
 **Phase 2 – Kartenwahl.** Alle fünf Länder, vier Rahmentypen, Sets mit Suche, Zwischenspeicher, letzte Auswahl gemerkt. *Fertig, wenn:* je Rahmentyp drei Karten aus verschiedenen Sets ein sauberes Fenster ohne Artwork-Reste zeigen und zuletzt genutzte Karten im Flugmodus funktionieren.
+
+**Phasen 3 bis 6: gebaut am 25. und 26.12.2026 in einem Zug (Wunsch von Fidel), Test am iPhone steht aus.** Am Mac nachgemessen: Der Druckbogen hat exakt 63 × 88 mm je Karte, und eine Sicherung ließ sich nach dem Leeren des Speichers byte-genau einlesen.
 
 **Phase 3 – Sammlung.** Raster, Detail, Ort, Löschen mit Rückgängig, Einstellungen. *Fertig, wenn:* „Standort merken“ wirkt, 100 Testkarten ruckelfrei scrollen und alles einen Neustart übersteht.
 

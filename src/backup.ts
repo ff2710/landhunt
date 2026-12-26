@@ -1,6 +1,6 @@
-import { getCapture, getCard, saveCapture, type CaptureInfo, type CardInfo, type SavedCard } from "./db";
+import { getCapture, getCard, listCollection, saveCapture, type CaptureInfo, type CardInfo, type SavedCard } from "./db";
 import { FRAMES } from "./frames";
-import type { Item } from "./collection";
+import { finishRemoval } from "./collection";
 import { readZip, writeZip, type ZipEntry } from "./zip";
 
 const CONTENTS = "landhunt.json";
@@ -13,15 +13,16 @@ const photoName = (id: string) => `fotos/${id}.jpg`;
 const cardName = (cardId: string) => `karten/${cardId}.png`;
 
 /** Die ganze Sammlung als eine ZIP-Datei: Kamerabilder, Kartenbilder und alle Angaben. */
-export async function createBackup(items: Item[], onProgress: (share: number) => void): Promise<Blob> {
+export async function createBackup(onProgress: (share: number) => void): Promise<Blob> {
+  await finishRemoval(); // was gerade gelöscht wurde, gehört nicht mehr hinein
+  const { captures } = await listCollection(); // vom Gerät, nicht aus der Anzeige: Die Sicherung muss vollständig sein
   const contents: Contents = { format: FORMAT, version: VERSION, createdAt: Date.now(), captures: [], cards: [] };
   const files: ZipEntry[] = [];
   const cards = new Map<string, SavedCard>();
-  for (const { id } of items) {
+  for (const { id } of captures) {
     const capture = await getCapture(id);
-    if (!capture) continue;
-    const card = cards.get(capture.cardId) ?? (await getCard(capture.cardId));
-    if (!card) continue;
+    const card = capture && (cards.get(capture.cardId) ?? (await getCard(capture.cardId)));
+    if (!capture || !card) throw new Error("Eine Karte lässt sich nicht lesen.");
     cards.set(card.cardId, card);
     const { photo, ...info } = capture;
     contents.captures.push(info);
@@ -36,7 +37,7 @@ export async function createBackup(items: Item[], onProgress: (share: number) =>
   return writeZip(all, (done) => onProgress(done / all.length));
 }
 
-const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const within = (value: unknown, min: number, max: number) => typeof value === "number" && value >= min && value <= max;
 const isText = (value: unknown): value is string => typeof value === "string";
 const isId = (value: unknown): value is string => isText(value) && /^[\w-]{8,64}$/.test(value);
 
@@ -55,7 +56,7 @@ export function parseContents(text: string): Contents {
   const cards = data.cards
     .filter(
       (card) =>
-        isId(card?.cardId) && card.frame in FRAMES &&
+        isId(card?.cardId) && Object.hasOwn(FRAMES, card.frame) &&
         [card.name, card.set, card.setName, card.collectorNumber, card.artist].every(isText),
     )
     .map(({ cardId, name, set, setName, collectorNumber, artist, frame }) => ({
@@ -66,14 +67,16 @@ export function parseContents(text: string): Contents {
     .filter((capture) => {
       const { id, createdAt, photoSize: size, cardRect: rect, cardId } = capture ?? {};
       return (
-        isId(id) && isNumber(createdAt) && known.has(cardId) &&
-        [size?.w, size?.h, rect?.x, rect?.y, rect?.w, rect?.h].every(isNumber)
+        isId(id) && within(createdAt, 0, 4e12) && known.has(cardId) &&
+        [size?.w, size?.h, rect?.w, rect?.h].every((side) => within(side, 1, 1e5)) &&
+        [rect?.x, rect?.y].every((edge) => within(edge, -1e5, 1e5))
       );
     })
-    .map(({ id, createdAt, photoSize, cardRect, cardId, place, location }) => ({
+    .map(({ id, createdAt, photoSize, cardRect, cardId, place, location, locationRemoved }) => ({
       id, createdAt, photoSize, cardRect, cardId,
       ...(isText(place) && place && { place }),
-      ...(isNumber(location?.lat) && isNumber(location.lng) && { location }),
+      ...(location && within(location.lat, -90, 90) && within(location.lng, -180, 180) && { location }),
+      ...(locationRemoved === true && { locationRemoved }),
     }));
   return { ...data, cards, captures };
 }
@@ -82,6 +85,7 @@ export type RestoreResult = { added: number; known: number; broken: number };
 
 /** Liest eine Sicherung ein. Was schon da ist, bleibt unverändert, gelöscht wird nie etwas. */
 export async function restoreBackup(file: Blob, onProgress: (share: number) => void): Promise<RestoreResult> {
+  await finishRemoval(); // sonst gälten gerade gelöschte Karten als „schon da“ und verschwänden danach
   const files = await readZip(file);
   const contentsFile = await files.get(CONTENTS)?.();
   if (!contentsFile) throw new Error("Das ist keine Sicherung von Landhunt.");
