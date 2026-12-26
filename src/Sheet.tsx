@@ -1,4 +1,5 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useSettled } from "./useSettled";
 import { useVisibleArea } from "./useVisibleArea";
 
 type Detent = "closed" | "resting" | "large";
@@ -40,10 +41,16 @@ type Props = {
    * Eine ganze Seite schließt auch per Wisch vom linken Rand.
    */
   resting: number | "full";
+  /** Liegt über einer anderen ganzen Seite und lässt deren Oberkante hervorschauen */
+  stacked?: boolean;
   /** Dunkelt den Hintergrund ab */
   dim?: boolean;
   /** Folgt Hell und Dunkel des iPhones. Sonst immer dunkel. */
   adaptive?: boolean;
+  /** Darf es gerade zugehen? `false` hält es offen, etwa für eine Nachfrage. */
+  mayClose?: () => boolean;
+  /** Liegt gerade etwas anderes darüber? Dann ist hier nichts bedienbar und nichts wird vorgelesen. */
+  covered?: boolean;
   onClosed: () => void;
   children: (content: SheetContent) => ReactNode;
 };
@@ -52,16 +59,18 @@ type Props = {
  * Bottom Sheet wie in iOS: folgt dem Finger, rastet halb oder ganz offen ein, lässt sich
  * herunterwischen. Der scrollende Inhalt trägt `data-scroll`, Inhalt mit eigener Geste `data-own-touch`.
  */
-export function Sheet({ ref, label, resting, dim = false, adaptive = false, onClosed, children }: Props) {
+export function Sheet({ ref, label, resting, stacked = false, dim = false, adaptive = false, mayClose, covered = false, onClosed, children }: Props) {
   const area = useVisibleArea();
   const rootRef = useRef<HTMLDivElement>(null);
   const [detent, setDetent] = useState<Detent>("closed");
   /** Geschlossen nach rechts statt nach unten */
   const [aside, setAside] = useState(false);
+  /** Bekommt am Ende den Fokus zurück */
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
   const full = resting === "full";
 
   const screenBottom = area.top + area.height + area.keyboard;
-  const largeTop = area.top + safeTop() + LARGE_GAP;
+  const largeTop = area.top + safeTop() + LARGE_GAP + (stacked ? 10 : 0);
   const height = screenBottom - largeTop;
   const tops: Record<Detent, number> = {
     closed: screenBottom + 20,
@@ -72,21 +81,23 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
   const transform = detent === "closed" && aside ? `translate(105%, ${largeTop}px)` : `translate(0px, ${top}px)`;
 
   // Die Finger-Zuhörer hängen einmal am Element und lesen hier immer den neuesten Stand.
-  const latest = useRef({ detent, tops, full });
+  const allowed = () => mayClose?.() ?? true;
+  const latest = useRef({ detent, tops, full, allowed });
   useLayoutEffect(() => {
-    latest.current = { detent, tops, full };
+    latest.current = { detent, tops, full, allowed };
   });
 
-  const close = () => setDetent("closed");
+  const { settled, guard } = useSettled(350);
+  const close = () => allowed() && setDetent("closed");
   useImperativeHandle(ref, () => ({ expand: () => setDetent("large"), close }));
 
   // Erst unten zeigen, dann hochfahren. Danach gehört der Fokus dem Sheet und kehrt am Ende zurück.
   useLayoutEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
     rootRef.current?.getBoundingClientRect();
     setDetent("resting");
     rootRef.current?.focus({ preventScroll: true });
-    return () => before?.focus?.({ preventScroll: true });
+    // Erst wenn die Seite darunter wieder bedienbar ist
+    return () => void requestAnimationFrame(() => opener?.isConnected && opener.focus({ preventScroll: true }));
   }, []);
 
   const opened = useRef(false);
@@ -175,7 +186,7 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
       const target = position + speed * 180;
       root.style.transition = "";
       if (direction === "aside") {
-        const leaves = target > root.offsetWidth * 0.4;
+        const leaves = target > root.offsetWidth * 0.4 && latest.current.allowed();
         root.style.transform = leaves ? `translate(105%, ${tops.large}px)` : `translate(0px, ${tops[detent]}px)`;
         if (leaves) {
           setAside(true);
@@ -183,9 +194,10 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
         }
         return;
       }
-      const nearest = (["large", "resting", "closed"] as const).reduce((a, b) =>
+      let nearest = (["large", "resting", "closed"] as const).reduce((a, b) =>
         Math.abs(tops[b] - target) < Math.abs(tops[a] - target) ? b : a,
       );
+      if (nearest === "closed" && !latest.current.allowed()) nearest = detent;
       root.style.transform = `translate(0px, ${tops[nearest]}px)`;
       if (nearest !== detent) setDetent(nearest);
     };
@@ -209,7 +221,7 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
   const hiddenBelow = Math.max(0, top + height - (area.top + area.height));
   const shown = detent !== "closed";
   return (
-    <div data-theme={adaptive ? "auto" : "dark"} className="fixed inset-0 z-20 isolate overflow-hidden text-label">
+    <div inert={covered} data-theme={adaptive ? "auto" : "dark"} data-page={full && detent !== "closed" ? "open" : undefined} className="sheet-layer fixed inset-0 z-20 isolate overflow-hidden text-label">
       <div
         className={`absolute inset-0 transition-opacity duration-300 ${dim ? "bg-black/50" : ""} ${shown ? "" : "opacity-0"}`}
         onClick={close}
@@ -220,6 +232,8 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
         aria-modal="true"
         aria-label={label}
         tabIndex={-1}
+        {...guard}
+        data-settling={settled ? undefined : ""}
         onKeyDown={(event) => event.key === "Escape" && close()}
         className="sheet absolute inset-x-0 top-0 mx-auto flex max-w-md flex-col rounded-t-[20px] bg-page"
         style={{ height }}
@@ -228,7 +242,7 @@ export function Sheet({ ref, label, resting, dim = false, adaptive = false, onCl
           type="button"
           aria-label={`${label} schließen`}
           onClick={close}
-          className="relative mx-auto flex h-6 w-24 shrink-0 items-center justify-center after:absolute after:-inset-x-4 after:-top-3 after:-bottom-2"
+          className="sheet-handle relative mx-auto flex h-6 w-24 shrink-0 items-center justify-center after:absolute after:-inset-x-4 after:-top-3 after:-bottom-3"
         >
           <span className="h-[5px] w-9 rounded-full bg-label opacity-30" />
         </button>

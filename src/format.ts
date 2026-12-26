@@ -10,8 +10,8 @@ export const formatDay = (time: number) => day.format(time);
 
 export const countCards = (count: number) => (count === 1 ? "1 Karte" : `${count} Karten`);
 
-/** Was unter einer Karte als Ort steht. */
-export const placeOf = (item: Item) => item.place ?? (item.location ? "Standort gespeichert" : "Ohne Ort");
+/** Überschrift einer Karte: der Ortsname, sonst das Land. */
+export const titleOf = (item: Item) => item.place ?? item.card.name;
 
 /** Vorlesetext für eine Miniatur. */
 export const describe = (item: Item) =>

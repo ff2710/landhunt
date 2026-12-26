@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { releaseCanvas, toBlob } from "./card";
-import { findSmallCard, useThumb } from "./CardGrid";
+import { findSmallCard, focusSmallCard, useThumb } from "./CardGrid";
 import { renderItem, type Item } from "./collection";
-import { describe, fileName, formatMoment, placeOf } from "./format";
+import { describe, fileName, formatMoment, titleOf } from "./format";
 import { Icon, type IconName } from "./Icon";
 import { CanvasSlot } from "./LiveCard";
 import { shareFiles } from "./share";
@@ -16,14 +16,16 @@ type Props = {
   items: Item[];
   id: string;
   onChange: (id: string) => void;
+  /** Ein anderes Fenster liegt darüber */
+  covered: boolean;
   onClosed: () => void;
   onEditPlace: (item: Item) => void;
-  onPrint: (item: Item) => void;
+  onExport: (item: Item) => void;
   onDelete: (item: Item) => void;
 };
 
 /** Eine Karte groß. Wischen blättert, Ziehen nach unten oder vom linken Rand legt sie zurück. */
-export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint, onDelete }: Props) {
+export function CardViewer({ items, id, covered, onChange, onClosed, onEditPlace, onExport, onDelete }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const chromeRef = useRef<HTMLDivElement>(null);
@@ -33,6 +35,11 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
   const [file, setFile] = useState<{ id: string; blob: Blob } | null>(null);
   const [failed, setFailed] = useState(false);
   const closing = useRef(false);
+  const lastId = useRef(id);
+
+  useLayoutEffect(() => {
+    lastId.current = id;
+  });
 
   const activeCard = () => pagerRef.current?.querySelector<HTMLElement>('[data-active="true"]') ?? null;
 
@@ -48,6 +55,8 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
     const from = findSmallCard(id);
     rootRef.current?.focus({ preventScroll: true });
     if (card && from && !calm()) card.animate([{ transform: toRect(card, from) }, { transform: "none" }], { duration: FLY_MS, easing: EASE });
+    // Der Fokus geht an die zuletzt gezeigte Karte, sobald die Seite darunter wieder bedienbar ist
+    return () => void requestAnimationFrame(() => focusSmallCard(lastId.current));
     // eslint-disable-next-line -- nur beim Öffnen
   }, []);
 
@@ -62,6 +71,7 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
     const card = activeCard();
     const target = card?.dataset.cardId ? findSmallCard(card.dataset.cardId) : null;
     const options = { duration: calm() ? 200 : FLY_MS, easing: EASE, fill: "forwards" } as const;
+    chromeRef.current?.setAttribute("inert", ""); // ein schneller zweiter Tipp soll nichts mehr löschen
     chromeRef.current?.animate({ opacity: 0 }, { ...options, duration: 150 });
     backdropRef.current?.animate({ opacity: 0 }, options);
     if (card) {
@@ -141,6 +151,15 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
     );
   }, []);
 
+  // Nach dem Löschen liegt schon die nächste Karte da. Ein Doppeltipp soll sie nicht mitnehmen.
+  // Es zählt der Moment des Tipps, nicht der seiner Verarbeitung: Die kann sich verspäten.
+  const removedAt = useRef(-Infinity);
+  function remove(event: MouseEvent) {
+    if (event.timeStamp - removedAt.current < 500) return;
+    removedAt.current = event.timeStamp;
+    onDelete(item);
+  }
+
   function turn(step: number) {
     const next = items[index + step];
     if (next) onChange(next.id);
@@ -155,6 +174,7 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
       aria-modal="true"
       aria-label={describe(item)}
       tabIndex={-1}
+      inert={covered}
       data-theme="dark"
       onKeyDown={(event) => {
         if (event.key === "Escape") close();
@@ -164,25 +184,7 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
       className="fixed inset-0 z-20 isolate overflow-hidden text-label outline-none"
     >
       <div ref={backdropRef} className="fade-in absolute inset-0 bg-black" />
-      <div
-        ref={pagerRef}
-        onScroll={(event) => {
-          if (closing.current) return;
-          const { scrollLeft, clientWidth } = event.currentTarget;
-          const now = items[Math.round(scrollLeft / clientWidth)];
-          if (now && now.id !== id) {
-            setFailed(false);
-            onChange(now.id);
-          }
-        }}
-        className="pager absolute inset-0 flex overflow-x-auto overflow-y-hidden"
-      >
-        {items.map((each, i) => (
-          <Slide key={each.id} item={each} active={i === index} near={Math.abs(i - index) <= 1} onRendered={onRendered} />
-        ))}
-      </div>
-
-      <div ref={chromeRef} className="fade-in pointer-events-none absolute inset-0 flex flex-col justify-between *:pointer-events-auto">
+      <div ref={chromeRef} className="fade-in pointer-events-none absolute inset-0 z-10 flex flex-col justify-between *:pointer-events-auto">
         <div className="flex h-[calc(var(--safe-top)+52px)] items-end justify-between px-2 pb-1">
           <button type="button" aria-label="Zurück" onClick={close} className="pressable flex size-11 items-center justify-center">
             <Icon name="back" />
@@ -195,10 +197,11 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
         </div>
         <div className="mx-auto w-full max-w-md pb-[calc(var(--safe-bottom)+4px)]">
           <div className="px-6 pb-2 text-center">
-            <p className="truncate text-[17px] font-semibold">{placeOf(item)}</p>
+            <p className="line-clamp-2 text-[17px] leading-snug font-semibold text-balance">{titleOf(item)}</p>
             <p className="text-[13px] text-secondary">{formatMoment(item.createdAt)}</p>
             <p className="mt-1.5 truncate text-[13px] text-secondary">
-              {item.card.name} · {item.card.setName} {item.card.collectorNumber}
+              {item.place && `${item.card.name} · `}
+              {item.card.setName} {item.card.collectorNumber}
             </p>
             <p role={failed ? "alert" : undefined} className="text-[13px] leading-snug text-balance text-secondary">
               {failed
@@ -216,11 +219,29 @@ export function CardViewer({ items, id, onChange, onClosed, onEditPlace, onPrint
                 if (ready) shareFiles([{ blob: ready, name: `${fileName(item)}.png` }]).catch(() => setFailed(true));
               }}
             />
-            <Tool icon="pin" label={item.location ? "Ort ändern" : "Ort hinzufügen"} onClick={() => onEditPlace(item)} />
-            <Tool icon="print" label="Drucken" onClick={() => onPrint(item)} />
-            <Tool icon="trash" label="Löschen" onClick={() => onDelete(item)} />
+            <Tool icon="pin" label={item.place || item.location ? "Ort ändern" : "Ort hinzufügen"} onClick={() => onEditPlace(item)} />
+            <Tool icon="export" label="Exportieren" onClick={() => onExport(item)} />
+            <Tool icon="trash" label="Löschen" onClick={remove} />
           </div>
         </div>
+      </div>
+
+      <div
+        ref={pagerRef}
+        onScroll={(event) => {
+          if (closing.current) return;
+          const { scrollLeft, clientWidth } = event.currentTarget;
+          const now = items[Math.round(scrollLeft / clientWidth)];
+          if (now && now.id !== id) {
+            setFailed(false);
+            onChange(now.id);
+          }
+        }}
+        className="pager absolute inset-0 flex overflow-x-auto overflow-y-hidden"
+      >
+        {items.map((each, i) => (
+          <Slide key={each.id} item={each} active={i === index} near={Math.abs(i - index) <= 1} onRendered={onRendered} />
+        ))}
       </div>
     </div>
   );
@@ -234,7 +255,7 @@ function toRect(card: HTMLElement, rect: DOMRect): string {
   return `translate(${x}px, ${y}px) scale(${rect.width / box.width})`;
 }
 
-function Tool(props: { icon: IconName; label: string; disabled?: boolean; onClick: () => void }) {
+function Tool(props: { icon: IconName; label: string; disabled?: boolean; onClick: (event: MouseEvent) => void }) {
   return (
     <button
       type="button"
@@ -288,7 +309,7 @@ function Slide({ item, active, near, onRendered }: SlideProps) {
   }, [active, canvas, id, onRendered]);
 
   return (
-    <div className="viewer-slide flex w-full shrink-0 snap-center snap-always items-center justify-center">
+    <div aria-hidden={!active} className="viewer-slide flex w-full shrink-0 snap-center snap-always items-center justify-center">
       <div className="viewer-card relative">
         <div data-active={active} data-card-id={id} role="img" aria-label={describe(item)} className="absolute inset-0 will-change-transform">
           {thumb && <img src={thumb} alt="" draggable={false} className={`card-corners absolute inset-0 size-full ${canvas ? "invisible" : ""}`} />}

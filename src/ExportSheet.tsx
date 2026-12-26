@@ -2,37 +2,44 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./Button";
 import { Header, TextButton } from "./SheetHeader";
 import type { Item } from "./collection";
-import { countCards, fileName } from "./format";
+import { fileName } from "./format";
+import { ExportPreview } from "./ExportPreview";
 import { Icon } from "./Icon";
 import { cardPng, printServicePng, sheetPdf } from "./print";
-import { CARDS_PER_SHEET } from "./geometry";
 import { changeSettings, useSettings } from "./settings";
 import { shareFiles, type ShareFile } from "./share";
 import { Sheet } from "./Sheet";
 
-type Format = "image" | "sheet" | "service";
+export type Format = "image" | "sheet" | "service";
 
 const FORMATS: { id: Format; title: string; text: string }[] = [
-  { id: "sheet", title: "Druckbogen", text: "PDF in A4, neun Karten je Seite, mit Schnittmarken" },
-  { id: "image", title: "Kartenbild", text: "PNG mit runden Ecken, zum Teilen und Behalten" },
-  { id: "service", title: "Für den Druckdienst", text: "PNG mit 600 dpi, eckig, mit Rand zum Beschneiden" },
+  { id: "sheet", title: "Druckbogen", text: "PDF in A4 mit neun Karten je Seite, zum Drucken und Ausschneiden" },
+  { id: "image", title: "Kartenbild", text: "Bild mit runden Ecken, zum Teilen und Behalten" },
+  { id: "service", title: "Für die Druckerei", text: "Bild in Druckqualität mit Rand zum Abschneiden" },
 ];
 
-export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () => void }) {
+export function ExportSheet({ items, onShared, onClosed }: { items: Item[]; onShared: () => void; onClosed: () => void }) {
   const { bleedMm } = useSettings();
   const [format, setFormat] = useState<Format>("sheet");
   const [done, setDone] = useState<number | null>(null);
-  const [files, setFiles] = useState<ShareFile[] | null>(null);
+  /** Fertige Dateien je Format. Hin- und Herwechseln verwirft sie nicht. */
+  const [ready, setReady] = useState<Partial<Record<Format, ShareFile[]>>>({});
+  const files = ready[format];
   const [message, setMessage] = useState<string | null>(null);
   /** Zählt hoch, sobald ein laufender Export nicht mehr gebraucht wird */
   const job = useRef(0);
   useEffect(() => () => void job.current++, []);
 
-  function reset() {
+  function stop() {
     job.current++;
     setDone(null);
-    setFiles(null);
     setMessage(null);
+  }
+
+  function changeBleed(step: number) {
+    stop();
+    setReady((current) => ({ ...current, service: undefined }));
+    changeSettings({ bleedMm: bleedMm + step });
   }
 
   async function create() {
@@ -57,7 +64,7 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
           setDone(index + 1);
         }
       }
-      if (current()) setFiles(result);
+      if (current()) setReady((all) => ({ ...all, [format]: result }));
     } catch {
       if (current()) setMessage("Der Export hat nicht geklappt. Versuch es mit weniger Karten.");
     } finally {
@@ -65,14 +72,13 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
     }
   }
 
-  const pages = Math.ceil(items.length / CARDS_PER_SHEET);
   return (
-    <Sheet label="Export" resting="full" dim adaptive onClosed={onClosed}>
+    <Sheet label="Exportieren" resting="full" stacked dim adaptive onClosed={onClosed}>
       {({ close }) => (
         <>
-          <Header left={<TextButton onClick={close}>Schließen</TextButton>} title="Export" />
+          <Header left={<TextButton onClick={close}>Schließen</TextButton>} title="Exportieren" />
           <div data-scroll className="scroll-area min-h-0 flex-1 px-4">
-            <p className="pb-3 text-center text-[15px] text-secondary">{countCards(items.length)}</p>
+            <ExportPreview items={items} format={format} bleedMm={bleedMm} />
             <div role="radiogroup" aria-label="Format" className="overflow-hidden rounded-[14px] bg-raised">
               {FORMATS.map(({ id, title, text }) => (
                 <button
@@ -82,7 +88,7 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
                   aria-checked={id === format}
                   onClick={() => {
                     if (id === format) return;
-                    reset();
+                    stop();
                     setFormat(id);
                   }}
                   className="flex min-h-[64px] w-full items-center gap-3 border-b border-line px-4 py-2.5 text-left last:border-0 active:opacity-60"
@@ -98,13 +104,13 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
 
             {format === "service" && (
               <div className="fade-in mt-4 flex items-center justify-between rounded-[14px] bg-raised py-1 pr-1 pl-4">
-                <span className="text-[17px]">Beschnitt</span>
+                <span className="text-[17px]">Rand ringsum</span>
                 <span className="flex items-center">
-                  <Step icon="minus" label="Weniger Beschnitt" disabled={bleedMm <= 0} onClick={() => { reset(); changeSettings({ bleedMm: bleedMm - 0.5 }); }} />
+                  <Step icon="minus" label="Schmalerer Rand" disabled={bleedMm <= 0} onClick={() => changeBleed(-0.5)} />
                   <span aria-live="polite" className="w-16 text-center text-[17px] tabular-nums">
                     {bleedMm.toLocaleString("de-DE")} mm
                   </span>
-                  <Step icon="plus" label="Mehr Beschnitt" disabled={bleedMm >= 5} onClick={() => { reset(); changeSettings({ bleedMm: bleedMm + 0.5 }); }} />
+                  <Step icon="plus" label="Breiterer Rand" disabled={bleedMm >= 5} onClick={() => changeBleed(0.5)} />
                 </span>
               </div>
             )}
@@ -112,17 +118,16 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
             <div className="flex flex-col gap-2 px-4 py-4 text-[13px] leading-snug text-secondary">
               {format === "sheet" && (
                 <p>
-                  Ergibt {pages === 1 ? "eine Seite" : `${pages} Seiten`}. Wähl beim Drucken „100 %“ oder „Tatsächliche Größe“,
-                  sonst passen die Karten nicht in Hüllen.
+                  Wähl beim Drucken „100 %“ oder „Tatsächliche Größe“, sonst passen die Karten nicht in Hüllen.
                 </p>
               )}
-              {format === "service" && <p>Schau vor der ersten Bestellung nach, wie viel Beschnitt dein Druckdienst verlangt.</p>}
+              {format === "service" && <p>Druckereien nennen den Rand „Beschnitt“. Schau vor der ersten Bestellung nach, wie viel deine verlangt.</p>}
               {format === "image" && <p>Mit „Bild sichern“ landet die Karte in deinen Fotos.</p>}
               {format !== "image" && <p>Für private Spielrunden. Auf offiziellen Turnieren sind solche Karten nicht erlaubt.</p>}
             </div>
           </div>
 
-          <div className="shrink-0 px-5 pt-3 pb-[calc(var(--safe-bottom)+12px)]">
+          <div className="shrink-0 border-t border-line px-4 pt-3 pb-[calc(var(--safe-bottom)+12px)]">
             {message && (
               <p role="alert" className="pb-3 text-center text-[15px]">
                 {message}
@@ -134,7 +139,10 @@ export function ExportSheet({ items, onClosed }: { items: Item[]; onClosed: () =
                 className="w-full"
                 onClick={() => {
                   setMessage(null);
-                  shareFiles(files).catch(() => setMessage("Teilen hat nicht geklappt. Versuch es noch einmal."));
+                  shareFiles(files).then(
+                    (shared) => shared && onShared(),
+                    () => setMessage("Teilen hat nicht geklappt. Versuch es noch einmal."),
+                  );
                 }}
               >
                 {files.length > 1 ? `${files.length} Bilder teilen` : format === "sheet" ? "PDF teilen oder drucken" : "Bild teilen"}

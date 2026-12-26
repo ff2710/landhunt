@@ -92,10 +92,10 @@ export function CanvasSlot(props: { canvas: HTMLCanvasElement; label: string; cl
 function CardPlaceholder() {
   const bar = "absolute inset-x-[6%] rounded-md bg-neutral-900";
   return (
-    <div className="absolute inset-0" role="status" aria-label="Karte wird geladen">
+    <div className="absolute inset-0" role="status">
       <div className={`${bar} top-[4.5%] h-[5.5%]`} />
       <div className={`${bar} top-[57%] h-[5%]`} />
-      <div className={`${bar} top-[63%] h-[29%]`} />
+      <div className={`${bar} top-[63%] flex h-[29%] items-center justify-center text-[15px] text-neutral-300`}>Karte wird geladen …</div>
     </div>
   );
 }

@@ -90,7 +90,9 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
         setTopSet(group.set);
         if (pick) onSelect(group.prints[0]);
       } catch {
-        if (request === newest.current) setListFailed(true);
+        if (request !== newest.current) return;
+        setListFailed(true);
+        sheet.current?.expand(); // halb offen wäre auf kleinen iPhones der Knopf nicht zu sehen
       }
     },
     [onSelect],
@@ -116,7 +118,7 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
     <Sheet ref={sheet} label="Kartenwahl" resting={restingTop} onClosed={onClosed}>
       {({ bottomPadding }) => (
         <>
-          <div role="radiogroup" aria-label="Land" className="flex shrink-0 justify-between px-5 pb-2">
+          <div role="radiogroup" aria-label="Land" className="flex shrink-0 justify-between px-4 pb-2">
             {LANDS.map((name) => (
               <button
                 key={name}
@@ -138,7 +140,7 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
 
           <div
             data-scroll
-            className="scroll-area min-h-0 flex-1 px-5"
+            className="scroll-area min-h-0 flex-1 px-4"
             style={{ paddingBottom: `calc(${bottomPadding}px + var(--safe-bottom) + 12px)` }}
           >
             <div role="radiogroup" aria-label="Rahmen" className="flex justify-between pt-1 pb-3">
@@ -159,6 +161,7 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
             </div>
 
             <div className="sticky top-0 z-10 bg-page pb-2">
+              <Icon name="search" className="pointer-events-none absolute top-2.5 left-3 size-6 text-secondary" />
               <input
                 type="search"
                 value={search}
@@ -167,7 +170,8 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
                   sheet.current?.expand();
                   // Suchfeld nach oben holen, damit über der Tastatur Platz für Treffer bleibt
                   const field = event.currentTarget.parentElement!;
-                  field.closest("[data-scroll]")?.scrollTo({ top: field.offsetTop });
+                  const scroller = field.closest<HTMLElement>("[data-scroll]")!;
+                  scroller.scrollTo({ top: field.offsetTop - scroller.offsetTop });
                 }}
                 onBlur={() => setTimeout(() => window.scrollTo(0, 0), 0)}
                 onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
@@ -177,8 +181,13 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop }:
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
-                className="h-11 w-full appearance-none rounded-[12px] bg-raised px-4 text-[17px] caret-white outline-none placeholder:text-secondary"
+                className="h-11 w-full appearance-none rounded-[12px] bg-raised pr-11 pl-11 text-[17px] caret-white outline-none placeholder:text-secondary"
               />
+              {search && (
+                <button type="button" aria-label="Suche löschen" onClick={() => setSearch("")} className="pressable absolute top-0 right-0 flex size-11 items-center justify-center text-secondary">
+                  <Icon name="close" className="size-5" />
+                </button>
+              )}
             </div>
 
             {status === "failed" && (
@@ -264,7 +273,7 @@ function SetRow(props: {
           className="size-6 shrink-0 object-contain invert"
         />
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-[17px] ${current ? "font-semibold" : ""}`}>{group.setName}</span>
+          <span className={`block text-[17px] leading-snug ${current ? "font-semibold" : ""}`}>{group.setName}</span>
           <span className="block text-[13px] text-secondary">
             {group.year}
             {group.whiteBorder && " · weißer Rand"}
@@ -281,8 +290,9 @@ function SetRow(props: {
       </button>
       {current && (
         <div className="pb-3 pl-9">
+          {group.prints.length > 1 && <p className="pb-1.5 text-[13px] text-secondary">Motiv</p>}
           {group.prints.length > 1 && (
-            <div role="radiogroup" aria-label="Kartennummer" className="mb-2 flex flex-wrap gap-2">
+            <div role="radiogroup" aria-label="Motiv, nach Kartennummer" className="mb-2 flex flex-wrap gap-2">
               {group.prints.map((print) => (
                 <button
                   key={print.cardId}

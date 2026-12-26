@@ -10,6 +10,7 @@
   --color-fill: var(--fill);
   --color-line: var(--line);
   --color-danger: var(--danger);
+  --color-active: var(--active);
 }
 :root,
 [data-theme="dark"] {
@@ -20,6 +21,7 @@
   --fill: rgb(255 255 255 / 0.15);
   --line: rgb(255 255 255 / 0.1);
   --danger: #ff6961;
+  --active: #636366;
 }
 @media (prefers-color-scheme: light) {
   [data-theme="auto"] {
@@ -30,6 +32,7 @@
     --fill: rgb(0 0 0 / 0.07);
     --line: rgb(0 0 0 / 0.1);
     --danger: #c9190b;
+    --active: #fff;
     color-scheme: light;
   }
 }
@@ -119,6 +122,24 @@ input {
   outline: none;
   transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
 }
+/* Gerade erst erschienen: Ein zweiter Tipp soll hier noch nichts auslösen, Ziehen geht schon. */
+.sheet[data-settling] :is(button, input) {
+  pointer-events: none;
+}
+/* Liegt eine ganze Seite darüber, tritt diese zurück wie in iOS */
+.sheet {
+  transform-origin: top center;
+  transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1), scale 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.sheet-layer:has(~ .sheet-layer[data-page="open"]) .sheet {
+  scale: 0.93;
+}
+.sheet-handle {
+  transition: opacity 0.2s;
+}
+.sheet-layer:has(~ .sheet-layer[data-page="open"]) .sheet-handle {
+  opacity: 0;
+}
 /* Verlängerung nach unten, falls das Sheet über die Kante gezogen wird */
 .sheet::after {
   content: "";
@@ -128,7 +149,8 @@ input {
   background: inherit;
 }
 
-input[type="search"]::-webkit-search-decoration {
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button {
   display: none;
 }
 
@@ -208,13 +230,13 @@ input[type="search"]::-webkit-search-decoration {
   }
 }
 
-/* Großansicht: Platz für die Leiste oben (52 px) sowie Angaben und Knöpfe unten (164 px) */
+/* Großansicht: Platz für die Leiste oben (52 px) sowie Angaben und Knöpfe unten (196 px, Ortsname zweizeilig) */
 .viewer-slide {
-  padding: calc(var(--safe-top) + 52px) 0 calc(var(--safe-bottom) + 164px);
+  padding: calc(var(--safe-top) + 52px) 0 calc(var(--safe-bottom) + 196px);
 }
 .viewer-card {
   aspect-ratio: 744 / 1040;
-  width: min(88vw, (100dvh - var(--safe-top) - var(--safe-bottom) - 232px) * 744 / 1040);
+  width: min(88vw, (100dvh - var(--safe-top) - var(--safe-bottom) - 264px) * 744 / 1040);
 }
 
 /* Miniaturen auf der Weltkarte */
@@ -229,7 +251,7 @@ input[type="search"]::-webkit-search-decoration {
   width: 100%;
   height: 100%;
   border-radius: 4px;
-  background: #262626;
+  background: var(--raised);
   box-shadow: 0 0 0 1.5px #fff, 0 3px 10px rgb(0 0 0 / 0.4);
 }
 .map-stack::before {

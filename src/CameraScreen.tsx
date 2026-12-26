@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Button } from "./Button";
 import { getCameraState, startCamera, subscribeCamera } from "./camera";
 import {
@@ -21,14 +21,16 @@ import {
   type CardInfo,
   type SavedCard,
 } from "./db";
-import { frameOf } from "./frames";
-import { cardRectInPhoto, type Rect, type Size } from "./geometry";
+import { frameOf, type Frame } from "./frames";
+import { cardRectInPhoto, percentOf, windowRect, type Rect, type Size } from "./geometry";
 import { CARD, LiveCard } from "./LiveCard";
 import { LAND_COLORS } from "./lands";
 import { locate } from "./location";
 import type { Land } from "./scryfall";
 import { readSelection, writeSelection } from "./selection";
 import { MOVE_MS, ShotCard, type Pose } from "./ShotCard";
+import { UndoToast } from "./UndoToast";
+import { useSettled } from "./useSettled";
 import { useVisibleArea } from "./useVisibleArea";
 
 const PANEL_HEIGHT = 168;
@@ -69,6 +71,15 @@ export function CameraScreen() {
   const [cameraReady, setCameraReady] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   const { items } = useCollection();
+  /** Schon getippter Ortsname. „Nochmal“ behält ihn für den nächsten Versuch. */
+  const typedPlace = useRef("");
+  useEffect(() => {
+    // Beim nächsten Mal bist du vermutlich woanders
+    const forget = () => document.visibilityState === "hidden" && (typedPlace.current = "");
+    document.addEventListener("visibilitychange", forget);
+    return () => document.removeEventListener("visibilitychange", forget);
+  }, []);
+  const [announcement, setAnnouncement] = useState("");
   const thumb = useThumb(items?.[0]?.id);
   const [collectionOpen, setCollectionOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -132,6 +143,7 @@ export function CameraScreen() {
       return;
     }
     setMessage(null);
+    setAnnouncement("");
     try {
       const picture = grabFrame(video);
       const photoSize = { w: picture.width, h: picture.height };
@@ -192,6 +204,8 @@ export function CameraScreen() {
       setBusy(false);
     }
 
+    typedPlace.current = "";
+    setAnnouncement("Karte gespeichert");
     void navigator.storage?.persist?.().catch(() => {});
     void rememberLocation(capture);
     await send(current, "thumb");
@@ -212,6 +226,14 @@ export function CameraScreen() {
     showLocation(id, location);
   }
 
+  // Nach „Behalten“ und „Nochmal“ steht der Fokus wieder auf dem Auslöser
+  const shutterRef = useRef<HTMLButtonElement>(null);
+  const wasHeld = useRef(false);
+  useEffect(() => {
+    if (wasHeld.current && !held) shutterRef.current?.focus({ preventScroll: true });
+    wasHeld.current = held !== null;
+  }, [held]);
+
   const covered = held !== null || pickerTop !== null || collectionOpen;
   return (
     <>
@@ -227,11 +249,12 @@ export function CameraScreen() {
             onReadyChange={setCameraReady}
           />
           {camera.status === "error" ? (
-            <Notice text={camera.error ?? ""} action="Kamera starten" onAction={() => void startCamera()} />
+            <Notice frame={frame} text={camera.error ?? ""} action={camera.denied ? "Neu laden" : "Kamera starten"} onAction={() => (camera.denied ? location.reload() : void startCamera())} />
           ) : (
             cardFailed &&
             pickerTop === null && (
               <Notice
+                frame={frame}
                 text="Die Karte konnte nicht geladen werden. Bist du online?"
                 action="Noch einmal laden"
                 onAction={() => void select(wanted)}
@@ -241,6 +264,14 @@ export function CameraScreen() {
         </div>
 
         <div className="relative flex w-full flex-1 items-center justify-between px-8" inert={covered}>
+          <p role="status" className="sr-only">
+            {announcement}
+          </p>
+          {!message && !held && items?.length === 0 && card && cameraReady && (
+            <p className="fade-in absolute inset-x-8 top-1 text-center text-[13px] leading-snug text-neutral-300">
+              Such dir ein Land, halt die Karte davor und lös aus.
+            </p>
+          )}
           {message && !held && (
             <p role="alert" className="fade-in absolute inset-x-8 top-1 text-center text-[13px] text-neutral-300">
               {message}
@@ -260,6 +291,7 @@ export function CameraScreen() {
             {thumb && <img src={thumb} alt="" draggable={false} className="size-full rounded-[3px] ring-1 ring-white/25" />}
           </button>
           <button
+            ref={shutterRef}
             type="button"
             aria-label="Auslösen"
             disabled={!cameraReady || !card || held !== null}
@@ -272,10 +304,10 @@ export function CameraScreen() {
             type="button"
             aria-label="Karte wählen"
             onClick={openPicker}
-            className="pressable relative flex h-16 items-center justify-center after:absolute after:-inset-1"
+            className="pressable relative flex h-16 items-center justify-end after:absolute after:-inset-1"
             style={{ width: THUMB_WIDTH }}
           >
-            <CardIcon color={LAND_COLORS[wanted.name as Land]} />
+            <CardIcon color={LAND_COLORS[(card?.saved ?? wanted).name as Land]} />
             {card && cardStatus === "loading" && (
               <span role="status" className="absolute top-full animate-pulse text-[13px] whitespace-nowrap motion-reduce:animate-none">
                 Lädt …
@@ -304,6 +336,7 @@ export function CameraScreen() {
           key={held.id}
           busy={busy}
           message={message}
+          typedPlace={typedPlace}
           keyboard={area.keyboard}
           onDiscard={() => void discard(held, held.draft)}
           onKeep={(place) => void keep(held, held.draft, place)}
@@ -325,27 +358,37 @@ export function CameraScreen() {
         </div>
       </div>
     </main>
-    {collectionOpen && <CollectionScreen onClosed={() => setCollectionOpen(false)} />}
+    {collectionOpen ? (
+      <CollectionScreen onClosed={() => setCollectionOpen(false)} />
+    ) : (
+      !held && pickerTop === null && (
+        // Unter der Karte, wo der Platz reicht
+        <UndoToast className="top-[calc(var(--safe-top)+8px)] px-4 [@media(min-height:780px)]:top-[min(calc(var(--safe-top)+100vw*1040/744+8px),calc(100dvh-var(--safe-bottom)-178px))]" />
+      )
+    )}
     </>
   );
 }
 
-const panel = "fade-in absolute inset-x-0 bottom-0 z-10 mx-auto flex max-w-md flex-col justify-end gap-3 px-5";
+const panel = "fade-in absolute inset-x-0 bottom-0 z-10 mx-auto flex max-w-md flex-col justify-end gap-3 px-4";
 const panelBottom = "pb-[calc(var(--safe-bottom)+12px)]";
 
 function KeepPanel(props: {
   busy: boolean;
   message: string | null;
+  typedPlace: RefObject<string>;
   keyboard: number;
   onDiscard: () => void;
   onKeep: (place: string) => void;
 }) {
-  const [place, setPlace] = useState("");
+  const [place, setPlace] = useState(props.typedPlace.current);
+  const { settled, guard } = useSettled(400);
   const { keyboard } = props;
   return (
     <form
+      {...guard}
       className={`${panel} ${keyboard > 0 ? "pb-3" : panelBottom} bg-neutral-800 pt-3 transition-transform duration-200`}
-      style={{ transform: `translateY(${-keyboard}px)` }}
+      style={{ transform: `translateY(${-keyboard}px)`, pointerEvents: settled ? undefined : "none" }}
       onSubmit={(event) => {
         event.preventDefault(); // „Fertig“ auf der Tastatur schließt nur die Tastatur
         (document.activeElement as HTMLElement | null)?.blur();
@@ -358,7 +401,10 @@ function KeepPanel(props: {
       )}
       <input
         value={place}
-        onChange={(event) => setPlace(event.target.value)}
+        onChange={(event) => {
+          setPlace(event.target.value);
+          props.typedPlace.current = event.target.value;
+        }}
         // iOS lässt die Seite sonst manchmal verschoben stehen. Verzögert, damit ein Tipp auf einen Knopf noch trifft.
         onBlur={() => setTimeout(() => window.scrollTo(0, 0), 0)}
         // Ohne das Wort „Ort“: Sonst hält iOS es für ein Adressfeld und bietet die eigene Adresse an.
@@ -368,7 +414,7 @@ function KeepPanel(props: {
         enterKeyHint="done"
         autoComplete="off"
         maxLength={80}
-        className="h-11 rounded-[12px] bg-white/10 px-4 text-[17px] caret-white outline-none placeholder:text-neutral-400 focus:bg-white/15"
+        className="h-11 rounded-[12px] bg-white/10 px-4 text-[17px] caret-white outline-none placeholder:text-neutral-300 focus:bg-white/15"
       />
       <div className="flex gap-3">
         <Button className="flex-1" disabled={props.busy} onClick={props.onDiscard}>
@@ -385,7 +431,7 @@ function KeepPanel(props: {
 /** Zwei Karten hintereinander, das Fenster in der Farbe des gewählten Lands. */
 function CardIcon({ color }: { color: string }) {
   return (
-    <svg viewBox="0 0 34 40" aria-hidden className="h-10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+    <svg viewBox="0 0 34 40" aria-hidden className="h-12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
       <path d="M10 6V4.5A2.5 2.5 0 0 1 12.5 2H29.5A2.5 2.5 0 0 1 32 4.5V29.5A2.5 2.5 0 0 1 29.5 32H27" opacity="0.55" />
       <rect x="2" y="8" width="23" height="30" rx="2.5" />
       <rect x="6" y="12.5" width="15" height="11" rx="1" fill={color} stroke="none" />
@@ -393,11 +439,13 @@ function CardIcon({ color }: { color: string }) {
   );
 }
 
-function Notice(props: { text: string; action: string; onAction: () => void }) {
+/** Hinweis genau im Fenster der Karte, dort wo sonst die Kamera zu sehen ist. */
+function Notice(props: { frame: Frame; text: string; action: string; onAction: () => void }) {
   return (
     <div
       role="alert"
-      className="fade-in absolute inset-x-6 top-1/4 flex flex-col items-center gap-4 rounded-[20px] bg-neutral-800 p-5 text-center text-[17px] leading-snug"
+      className="fade-in absolute flex flex-col items-center justify-center gap-4 bg-neutral-900 px-5 text-center text-[15px] leading-snug"
+      style={percentOf(windowRect(CARD, props.frame), CARD)}
     >
       <p>{props.text}</p>
       <Button onClick={props.onAction}>{props.action}</Button>

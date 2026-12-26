@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createBackup, restoreBackup } from "./backup";
+import { ConfirmDiscard } from "./ConfirmDiscard";
 import { Header, TextButton } from "./SheetHeader";
 import { loadCollection, type Item } from "./collection";
 import { countCards, formatDay } from "./format";
@@ -11,7 +12,14 @@ import { Sheet } from "./Sheet";
 
 type Work = { kind: "create" | "restore"; share: number };
 
-export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: () => void }) {
+type Props = {
+  items: Item[];
+  /** Schon ausgewählte Sicherung, die gleich eingelesen wird */
+  restore?: File;
+  onClosed: () => void;
+};
+
+export function SettingsSheet({ items, restore: chosen, onClosed }: Props) {
   const { rememberLocation, lastBackup } = useSettings();
   const blocked = useLocationBlocked();
   const size = useStorageSize();
@@ -19,6 +27,8 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
   const [backup, setBackup] = useState<ShareFile | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [asking, setAsking] = useState(false);
+  const discarded = useRef(false);
 
   async function create() {
     setMessage(null);
@@ -27,6 +37,7 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
       const blob = await createBackup((share) => setWork({ kind: "create", share }));
       const date = new Date().toLocaleDateString("sv-SE"); // 2026-12-24
       setBackup({ blob, name: `landhunt-sicherung-${date}.zip` });
+      setMessage("Die Sicherung ist fertig. Tippe jetzt auf „Sicherung ablegen“ und wähl einen Platz dafür.");
     } catch {
       setMessage("Die Sicherung konnte nicht erstellt werden. Versuch es noch einmal.");
     } finally {
@@ -69,9 +80,20 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
     }
   }
 
+  const started = useRef(false);
+  useEffect(() => {
+    if (!chosen || started.current) return;
+    started.current = true;
+    void restore(chosen);
+  });
+
   const percent = work && `${Math.round(work.share * 100)} %`;
   return (
-    <Sheet label="Einstellungen" resting="full" dim adaptive onClosed={onClosed}>
+    <Sheet label="Einstellungen" resting="full" stacked dim adaptive onClosed={onClosed} mayClose={() => {
+      if (!backup || discarded.current) return true;
+      setAsking(true);
+      return false;
+    }}>
       {({ close }) => (
         <>
           <Header title="Einstellungen" right={<TextButton strong onClick={close}>Fertig</TextButton>} />
@@ -115,25 +137,15 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
               ) : (
                 <Row disabled={work !== null || items.length === 0} onClick={() => void create()}>
                   Sicherung erstellen
-                  {work?.kind === "create" && <Percent>{percent}</Percent>}
+                  {work?.kind === "create" ? <Percent>{percent}</Percent> : <Icon name="save" />}
                 </Row>
               )}
               <Row disabled={work !== null} onClick={() => fileInput.current?.click()}>
                 Sicherung einlesen
-                {work?.kind === "restore" && <Percent>{percent}</Percent>}
+                {work?.kind === "restore" ? <Percent>{percent}</Percent> : <Icon name="import" />}
               </Row>
             </Group>
-            <input
-              ref={fileInput}
-              type="file"
-              hidden
-              aria-label="Sicherungsdatei"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = ""; // dieselbe Datei soll sich noch einmal wählen lassen
-                if (file) void restore(file);
-              }}
-            />
+            <BackupFileInput ref={fileInput} onFile={(file) => void restore(file)} />
             {message && (
               <p role="alert" className="fade-in -mt-3 px-4 text-[15px] leading-snug">
                 {message}
@@ -149,9 +161,37 @@ export function SettingsSheet({ items, onClosed }: { items: Item[]; onClosed: ()
               <Fact name="Version" value={__APP_VERSION__} />
             </Group>
           </div>
+          {asking && (
+            <ConfirmDiscard
+              question="Die Sicherung ist noch nicht abgelegt."
+              discard="Ohne Ablegen schließen"
+              keep="Weiter"
+              onKeep={() => setAsking(false)}
+              onDiscard={() => {
+                discarded.current = true;
+                close();
+              }}
+            />
+          )}
         </>
       )}
     </Sheet>
+  );
+}
+
+export function BackupFileInput({ ref, onFile }: { ref: Ref<HTMLInputElement>; onFile: (file: File) => void }) {
+  return (
+    <input
+      ref={ref}
+      type="file"
+      hidden
+      aria-label="Sicherungsdatei"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = ""; // dieselbe Datei soll sich noch einmal wählen lassen
+        if (file) onFile(file);
+      }}
+    />
   );
 }
 

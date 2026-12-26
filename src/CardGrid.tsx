@@ -75,3 +75,8 @@ export function findSmallCard(id: string): DOMRect | null {
     .filter((box) => box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth);
   return boxes.at(-1) ?? null;
 }
+
+export function focusSmallCard(id: string) {
+  const cards = document.querySelectorAll<HTMLElement>(`[data-card="${CSS.escape(id)}"]`);
+  [...cards].at(-1)?.focus({ preventScroll: true });
+}

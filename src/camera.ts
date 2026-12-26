@@ -79,7 +79,7 @@ async function resumeCamera() {
 function describeError(error: unknown): string {
   const name = error instanceof DOMException ? error.name : "";
   if (name === "NotAllowedError")
-    return "Landhunt darf die Kamera nicht benutzen. Erlaube sie und versuch es noch einmal.";
+    return "Landhunt darf die Kamera nicht benutzen. Erlaube sie in den iPhone-Einstellungen unter „Apps“ → „Safari“ → „Kamera“ und lade Landhunt dann neu.";
   if (name === "NotFoundError") return "Es wurde keine Kamera gefunden.";
   if (name === "SecurityError") return "Die Kamera funktioniert nur über eine sichere Adresse (https).";
   return "Die Kamera konnte nicht gestartet werden.";

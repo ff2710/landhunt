@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Header, TextButton } from "./SheetHeader";
 import { changePlace, type Item } from "./collection";
 import type { Location } from "./db";
+import { ConfirmDiscard } from "./ConfirmDiscard";
 import { Hint } from "./Hint";
 import { Sheet } from "./Sheet";
 import { useWorldMap } from "./useWorldMap";
@@ -17,6 +18,10 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
   const location = change === undefined ? item.location : change;
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(false);
+  /** Gesichert oder verworfen: Dann geht das Fenster ohne Nachfrage zu */
+  const settledRef = useRef(false);
+  const dirty = change !== undefined || place.trim() !== (item.place ?? "");
   const container = useRef<HTMLDivElement>(null);
   const [start] = useState(() => {
     const known = item.location ?? near.find((other) => other.location)?.location;
@@ -47,6 +52,7 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
     setSaving(true);
     try {
       await changePlace(item.id, { place: place.trim(), location: change });
+      settledRef.current = true;
       close();
     } catch {
       setFailed(true);
@@ -55,7 +61,13 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
   }
 
   return (
-    <Sheet label="Ort" resting="full" dim adaptive onClosed={onClosed}>
+    <Sheet label="Ort" resting="full" stacked dim adaptive onClosed={onClosed} mayClose={() => {
+      if (settledRef.current) return true;
+      if (saving) return false;
+      if (!dirty) return true;
+      setAsking(true);
+      return false;
+    }}>
       {({ close }) => (
         <>
           <Header
@@ -118,6 +130,15 @@ export function PlaceEditor({ item, near, onClosed }: { item: Item; near: Item[]
               </>
             )}
           </div>
+          {asking && (
+            <ConfirmDiscard
+              onKeep={() => setAsking(false)}
+              onDiscard={() => {
+                settledRef.current = true;
+                close();
+              }}
+            />
+          )}
         </>
       )}
     </Sheet>

@@ -7,7 +7,7 @@ import { Icon } from "./Icon";
 import { useWorldMap } from "./useWorldMap";
 
 /** Näher als so viele Pixel: ein Stapel */
-const STACK_RADIUS = 52;
+const STACK_RADIUS = 76;
 /** Ab hier löst Hineinzoomen einen Stapel nicht mehr auf */
 const MAX_ZOOM = 16;
 
@@ -16,12 +16,19 @@ type Props = {
   liftedId?: string;
   onOpen: (item: Item) => void;
   onOpenStack: (title: string, ids: string[]) => void;
+  onOpenUnlocated: () => void;
+  onShowAll: () => void;
+  /** Aktiver Filter. Ändert er sich, rücken die passenden Karten ins Bild. */
+  land: string | null;
 };
 
+/** Zuletzt gezeigter Ausschnitt, solange die App offen ist */
+let lastView: { center: [number, number]; zoom: number; land: string | null } | null = null;
+
 /** Wo welche Karte gesammelt wurde. Nahe Karten liegen als Stapel übereinander. */
-export function WorldMap({ items, liftedId, onOpen, onOpenStack }: Props) {
+export function WorldMap({ items, land, liftedId, onOpen, onOpenStack, onOpenUnlocated, onShowAll }: Props) {
   const container = useRef<HTMLDivElement>(null);
-  const { loaded, failed, retry } = useWorldMap(container, { center: [10, 30], zoom: 0.6 });
+  const { loaded, failed, retry } = useWorldMap(container, lastView ?? { center: [10, 30], zoom: 0.6 });
 
   const points = useMemo(
     () => items.flatMap((item): GeoPoint[] => (item.location ? [{ id: item.id, lat: item.location.lat, lng: item.location.lng }] : [])),
@@ -35,12 +42,24 @@ export function WorldMap({ items, liftedId, onOpen, onOpenStack }: Props) {
   });
 
   // Beim ersten Mal alle Karten ins Bild holen, danach bleibt der Ausschnitt in deiner Hand
-  const fitted = useRef(false);
+  const fitted = useRef<string | null | undefined>(lastView?.land);
   useEffect(() => {
-    if (!loaded || fitted.current || points.length === 0) return;
-    fitted.current = true;
-    loaded.map.fitBounds(boundsOf(points), { padding: 70, maxZoom: 13, animate: false });
-  }, [loaded, points]);
+    if (!loaded || fitted.current === land || points.length === 0) return;
+    const animate = fitted.current !== undefined && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    fitted.current = land;
+    loaded.map.fitBounds(boundsOf(points), { padding: { top: 70, left: 70, right: 70, bottom: 130 }, maxZoom: 13, animate });
+  }, [loaded, points, land]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const { map } = loaded;
+    const remember = () => {
+      const { lng, lat } = map.getCenter();
+      lastView = { center: [lng, lat], zoom: map.getZoom(), land: fitted.current ?? null };
+    };
+    map.on("move", remember);
+    return () => void map.off("move", remember);
+  }, [loaded]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -106,16 +125,21 @@ export function WorldMap({ items, liftedId, onOpen, onOpenStack }: Props) {
       )}
       {!failed && points.length === 0 && (
         <div className="pointer-events-none absolute inset-x-6 top-6 rounded-[14px] bg-page p-4 text-center text-[15px] leading-snug shadow-lg ring-1 ring-line">
-          Noch keine Karte hat einen Standort. Öffne eine Karte und tippe auf „Ort hinzufügen“.
+          {land ? `Keine ${land} auf der Weltkarte.` : "Noch keine Karte hat einen Standort. Öffne eine Karte und tippe auf „Ort hinzufügen“."}
+          {land && (
+            <button type="button" onClick={onShowAll} className="pressable pointer-events-auto mx-auto -mb-2 flex h-11 items-center px-4 font-semibold">
+              Alle zeigen
+            </button>
+          )}
         </div>
       )}
       {without.length > 0 && (
         <button
           type="button"
-          onClick={() => onOpenStack("Ohne Ort", without.map((item) => item.id))}
-          className="pressable absolute bottom-[calc(var(--safe-bottom)+16px)] left-4 flex h-11 items-center gap-1 rounded-full bg-page pr-3 pl-4 text-[15px] font-semibold shadow-lg ring-1 ring-line"
+          onClick={onOpenUnlocated}
+          className="pressable absolute bottom-[calc(var(--safe-bottom)+52px)] left-4 flex h-11 items-center gap-1 rounded-full bg-page pr-3 pl-4 text-[15px] font-semibold shadow-lg ring-1 ring-line"
         >
-          {countCards(without.length)} ohne Ort
+          {countCards(without.length)} ohne Standort
           <Icon name="chevron" className="size-4" />
         </button>
       )}
