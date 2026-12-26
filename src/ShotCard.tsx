@@ -13,7 +13,6 @@ export type Pose = "screen" | "held" | "thumb";
 
 type Props = {
   canvas: HTMLCanvasElement;
-  from: Pose;
   pose: Pose;
   thumbRef: RefObject<HTMLElement | null>;
   area: VisibleArea;
@@ -22,7 +21,7 @@ type Props = {
 };
 
 /** Die aufgenommene Karte als Objekt. Bewegt sich mit einer Feder und lässt sich jederzeit umlenken. */
-export function ShotCard({ canvas, from, pose, thumbRef, area, panelHeight }: Props) {
+export function ShotCard({ canvas, pose, thumbRef, area, panelHeight }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const placed = useRef(false);
 
@@ -49,12 +48,12 @@ export function ShotCard({ canvas, from, pose, thumbRef, area, panelHeight }: Pr
     if (!placed.current) {
       placed.current = true;
       element.style.transition = "none";
-      element.style.transform = transformFor(from);
+      element.style.transform = transformFor("screen");
       element.getBoundingClientRect(); // Startlage festschreiben, sonst gibt es keine Bewegung
       element.style.transition = "";
     }
     element.style.transform = transformFor(pose);
-  }, [from, pose, thumbRef, area, panelHeight]);
+  }, [pose, thumbRef, area, panelHeight]);
 
   // Verworfen: Die Karte legt sich zurück und gibt die Kamera wieder frei.
   useEffect(() => {

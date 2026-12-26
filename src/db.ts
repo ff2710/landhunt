@@ -39,16 +39,23 @@ type RecentCard = { cardId: string; usedAt: number; card: SavedCard };
 /** Zwischengespeicherte Trefferliste von Scryfall */
 export type StoredList = { key: string; fetchedAt: number; prints: Print[] };
 
+/** Aufnahme ohne das große Kamerabild, für Raster und Weltkarte */
+export type CaptureInfo = Omit<Capture, "photo">;
+
+/** Kleines Bild der fertigen Karte. Lässt sich jederzeit neu berechnen. */
+export type Thumb = { id: string; image: Blob };
+
 interface LandhuntDB extends DBSchema {
   captures: { key: string; value: Capture; indexes: { createdAt: number } };
   /** Karten der Sammlung. Wird nie automatisch aufgeräumt. */
   cards: { key: string; value: SavedCard };
   recent: { key: string; value: RecentCard; indexes: { usedAt: number } };
   lists: { key: string; value: StoredList };
+  thumbs: { key: string; value: Thumb };
 }
 
 // Datenformat geändert? Version erhöhen und in `upgrade` den Umzug schreiben, nie Stores löschen.
-const VERSION = 2;
+const VERSION = 3;
 
 let connection: Promise<IDBPDatabase<LandhuntDB>> | null = null;
 
@@ -63,6 +70,7 @@ function connect() {
         db.createObjectStore("recent", { keyPath: "cardId" }).createIndex("usedAt", "usedAt");
         db.createObjectStore("lists", { keyPath: "key" });
       }
+      if (oldVersion < 3) db.createObjectStore("thumbs", { keyPath: "id" });
     },
     blocking: (_current, _blocked, event) => (event.target as IDBDatabase).close(),
     terminated: () => (connection = null),
@@ -82,17 +90,24 @@ async function withDb<T>(run: (db: IDBPDatabase<LandhuntDB>) => Promise<T>): Pro
   }
 }
 
-/** Speichert Aufnahme und Karte zusammen: entweder beides oder nichts. */
-export function saveCapture(capture: Capture, card: SavedCard): Promise<void> {
+/**
+ * Speichert Aufnahme und Karte zusammen: entweder beides oder nichts. Gibt es die Aufnahme schon,
+ * bleibt die vorhandene stehen und die Antwort ist `false`.
+ */
+export function saveCapture(capture: Capture, card: SavedCard): Promise<boolean> {
   return withDb(async (db) => {
     const tx = db.transaction(["captures", "cards"], "readwrite");
     const cards = tx.objectStore("cards");
+    const captures = tx.objectStore("captures");
     const write = async () => {
+      if (await captures.getKey(capture.id)) return false;
       if (!(await cards.getKey(card.cardId))) await cards.put(card);
-      await tx.objectStore("captures").put(capture);
+      await captures.put(capture);
+      return true;
     };
     try {
-      await Promise.all([write(), tx.done]);
+      const [added] = await Promise.all([write(), tx.done]);
+      return added;
     } catch (error) {
       try {
         tx.abort();
@@ -143,9 +158,71 @@ export function saveList(list: StoredList): Promise<unknown> {
   return withDb((db) => db.put("lists", list));
 }
 
-export function getLatestCapture(): Promise<Capture | undefined> {
+export function getCapture(id: string): Promise<Capture | undefined> {
+  return withDb((db) => db.get("captures", id));
+}
+
+/** Alle Aufnahmen ohne die großen Bilder, neueste zuerst, dazu die Angaben zu ihren Karten. */
+export function listCollection(): Promise<{ captures: CaptureInfo[]; cards: CardInfo[] }> {
   return withDb(async (db) => {
-    const cursor = await db.transaction("captures").store.index("createdAt").openCursor(null, "prev");
-    return cursor?.value;
+    const tx = db.transaction(["captures", "cards"]);
+    const captures: CaptureInfo[] = [];
+    let capture = await tx.objectStore("captures").index("createdAt").openCursor(null, "prev");
+    while (capture) {
+      const { photo: _photo, ...info } = capture.value;
+      captures.push(info);
+      capture = await capture.continue();
+    }
+    const cards: CardInfo[] = [];
+    let card = await tx.objectStore("cards").openCursor();
+    while (card) {
+      const { image: _image, ...info } = card.value;
+      cards.push(info);
+      card = await card.continue();
+    }
+    return { captures, cards };
   });
+}
+
+/** Ändert Ortsname und Standort. `undefined` entfernt sie. */
+export function updatePlace(id: string, place: string | undefined, location: Location | undefined): Promise<void> {
+  return withDb(async (db) => {
+    const tx = db.transaction("captures", "readwrite");
+    const capture = await tx.store.get(id);
+    if (capture) {
+      const { place: _place, location: _location, ...rest } = capture;
+      await tx.store.put({ ...rest, ...(place && { place }), ...(location && { location }) });
+    }
+    await tx.done;
+  });
+}
+
+/** Löscht Aufnahmen endgültig, samt Karten, die danach keine Aufnahme mehr braucht. */
+export function deleteCaptures(ids: string[]): Promise<void> {
+  return withDb(async (db) => {
+    const tx = db.transaction(["captures", "cards", "thumbs"], "readwrite");
+    const captures = tx.objectStore("captures");
+    const touched = new Set<string>();
+    for (const id of ids) {
+      const capture = await captures.get(id);
+      if (capture) touched.add(capture.cardId);
+      await captures.delete(id);
+      await tx.objectStore("thumbs").delete(id);
+    }
+    let cursor = await captures.openCursor();
+    while (cursor) {
+      touched.delete(cursor.value.cardId);
+      cursor = await cursor.continue();
+    }
+    for (const cardId of touched) await tx.objectStore("cards").delete(cardId);
+    await tx.done;
+  });
+}
+
+export async function getThumb(id: string): Promise<Blob | undefined> {
+  return (await withDb((db) => db.get("thumbs", id)))?.image;
+}
+
+export function saveThumb(thumb: Thumb): Promise<unknown> {
+  return withDb((db) => db.put("thumbs", thumb));
 }

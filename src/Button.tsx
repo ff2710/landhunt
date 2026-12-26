@@ -4,7 +4,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & { primary?: boolean };
 
 /** Knopf in iOS-Größe: 50 px hoch, 17 px Schrift. */
 export function Button({ primary = false, className = "", ...rest }: Props) {
-  const color = primary ? "bg-white text-black" : "bg-white/15 text-white";
+  const color = primary ? "bg-label text-page" : "bg-fill text-label";
   return (
     <button
       type="button"

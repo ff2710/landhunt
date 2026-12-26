@@ -8,14 +8,14 @@ import {
   loadCard,
   makeThumbnail,
   releaseCanvas,
-  renderCapture,
   toBlob,
 } from "./card";
-import { CardPicker, LAND_COLORS } from "./CardPicker";
+import { useThumb } from "./CardGrid";
+import { CardPicker } from "./CardPicker";
+import { CollectionScreen } from "./CollectionScreen";
+import { addItem, loadCollection, putThumb, showLocation, useCollection } from "./collection";
 import {
   addLocation,
-  getCard,
-  getLatestCapture,
   saveCapture,
   type Capture,
   type CardInfo,
@@ -24,10 +24,10 @@ import {
 import { frameOf } from "./frames";
 import { cardRectInPhoto, type Rect, type Size } from "./geometry";
 import { CARD, LiveCard } from "./LiveCard";
+import { LAND_COLORS } from "./lands";
 import { locate } from "./location";
 import type { Land } from "./scryfall";
 import { readSelection, writeSelection } from "./selection";
-import { shareFile } from "./share";
 import { MOVE_MS, ShotCard, type Pose } from "./ShotCard";
 import { useVisibleArea } from "./useVisibleArea";
 
@@ -48,10 +48,8 @@ type Draft = {
   photoSize: Size;
   cardRect: Rect;
 };
-/** Behalten und gespeichert. */
-type Kept = { capture: Capture; card: SavedCard; canvas: HTMLCanvasElement; thumbnail: string };
 /** Eine Karte, die gerade als Objekt zu sehen ist. */
-type Shot = { id: string; canvas: HTMLCanvasElement; from: Pose; pose: Pose; draft: Draft | null };
+type Shot = { id: string; canvas: HTMLCanvasElement; pose: Pose; draft: Draft };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -70,7 +68,9 @@ export function CameraScreen() {
   const [pickerTop, setPickerTop] = useState<number | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
-  const [last, setLast] = useState<Kept | null>(null);
+  const { items } = useCollection();
+  const thumb = useThumb(items?.[0]?.id);
+  const [collectionOpen, setCollectionOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const area = useVisibleArea();
@@ -122,21 +122,7 @@ export function CameraScreen() {
     }
   }, [cardFailed, card]);
 
-  // Letzte Aufnahme vom Gerät holen
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const capture = await getLatestCapture();
-      const saved = capture && (await getCard(capture.cardId));
-      if (!capture || !saved) return;
-      const canvas = await renderCapture(capture, saved);
-      const kept = { capture, card: saved, canvas, thumbnail: makeThumbnail(canvas, THUMB_WIDTH * 3) };
-      if (!cancelled) setLast((current) => current ?? kept);
-    })().catch(() => setMessage("Deine letzte Karte konnte nicht geladen werden."));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  useEffect(() => void loadCollection(), []);
 
   function capture() {
     const video = videoRef.current;
@@ -155,16 +141,13 @@ export function CameraScreen() {
       const photo = toBlob(picture, "image/jpeg");
       photo.catch(() => {}); // wird in keep() behandelt
       const draft = { createdAt: Date.now(), card: card.saved, picture, photo, photoSize, cardRect };
-      setShot({ id: crypto.randomUUID(), canvas, from: "screen", pose: "held", draft });
+      setShot({ id: crypto.randomUUID(), canvas, pose: "held", draft });
     } catch {
       setMessage("Die Aufnahme hat nicht geklappt. Versuch es noch einmal.");
     }
   }
 
-  /**
-   * Lässt die Karte zu `pose` fliegen und räumt sie danach weg. Wurde inzwischen wieder ausgelöst
-   * oder die Karte erneut geöffnet, bleibt das Neue stehen.
-   */
+  /** Lässt die Karte zu `pose` fliegen und räumt sie danach weg. Wurde inzwischen wieder ausgelöst, bleibt das Neue stehen. */
   async function send(current: Shot, pose: Pose) {
     const moving = { ...current, pose };
     setShot(moving);
@@ -185,14 +168,17 @@ export function CameraScreen() {
     setMessage(null);
     const { canvas } = current;
     let capture: Capture;
-    let thumbnail: string;
     try {
       const { createdAt, card, picture, photoSize, cardRect } = draft;
       const photo = await draft.photo.catch(() => toBlob(picture, "image/jpeg"));
-      thumbnail = makeThumbnail(canvas, THUMB_WIDTH * 3);
       capture = { id: current.id, createdAt, photo, photoSize, cardRect, cardId: card.cardId };
       if (place) capture.place = place;
       await saveCapture(capture, card);
+      // Das Vorschaubild ist Beiwerk. Fehlt es, rechnet die Sammlung es später neu.
+      await makeThumbnail(canvas).then(
+        (image) => putThumb(capture.id, image),
+        () => {},
+      );
       releaseCanvas(picture);
     } catch (error) {
       const full = error instanceof DOMException && error.name === "QuotaExceededError";
@@ -209,8 +195,10 @@ export function CameraScreen() {
     void navigator.storage?.persist?.().catch(() => {});
     void rememberLocation(capture);
     await send(current, "thumb");
-    if (last) releaseCanvas(last.canvas);
-    setLast({ capture, card: draft.card, canvas, thumbnail });
+    releaseCanvas(canvas);
+    const { photo: _photo, ...info } = capture;
+    const { image: _image, ...card } = draft.card;
+    addItem({ ...info, card });
   }
 
   /** Trägt den Standort nach. Die Karte ist da schon gespeichert. */
@@ -224,18 +212,13 @@ export function CameraScreen() {
     );
     if (!stored) return;
     capture.location = location; // falls die Karte noch fliegt und erst gleich zur letzten wird
-    setLast((current) =>
-      current?.capture.id === id ? { ...current, capture: { ...current.capture, location } } : current,
-    );
+    showLocation(id, location);
   }
 
-  const openLast = (kept: Kept) => {
-    setMessage(null);
-    setShot({ id: kept.capture.id, canvas: kept.canvas, from: "thumb", pose: "held", draft: null });
-  };
-
+  const covered = held !== null || pickerTop !== null || collectionOpen;
   return (
-    <main className="fixed inset-0 overflow-hidden bg-black">
+    <>
+    <main data-theme="dark" inert={collectionOpen} className="fixed inset-0 overflow-hidden bg-black text-label">
       <div className="absolute inset-0 flex flex-col items-center pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
         <div ref={cardBoxRef} className="card-box relative shrink-0">
           <LiveCard
@@ -243,7 +226,7 @@ export function CameraScreen() {
             videoRef={videoRef}
             card={card?.holed ?? null}
             frame={frame}
-            paused={held !== null}
+            paused={held !== null || collectionOpen}
             onReadyChange={setCameraReady}
           />
           {camera.status === "error" ? (
@@ -260,7 +243,7 @@ export function CameraScreen() {
           )}
         </div>
 
-        <div className="relative flex w-full flex-1 items-center justify-between px-8" inert={held !== null || pickerTop !== null}>
+        <div className="relative flex w-full flex-1 items-center justify-between px-8" inert={covered}>
           {message && !held && (
             <p role="alert" className="fade-in absolute inset-x-8 top-1 text-center text-[13px] text-neutral-300">
               {message}
@@ -269,20 +252,15 @@ export function CameraScreen() {
           <button
             ref={thumbRef}
             type="button"
-            aria-label="Letzte Karte ansehen"
-            disabled={!last || held !== null || Boolean(shot?.draft)}
-            onClick={() => last && openLast(last)}
-            className="pressable relative rounded-[3px] after:absolute after:-inset-2"
+            aria-label="Sammlung"
+            onClick={() => {
+              setMessage(null);
+              setCollectionOpen(true);
+            }}
+            className={`pressable relative rounded-[3px] after:absolute after:-inset-2 ${thumb ? "" : "border-2 border-dashed border-white/40"}`}
             style={{ width: THUMB_WIDTH, aspectRatio: "744 / 1040" }}
           >
-            {last && (
-              <img
-                src={last.thumbnail}
-                alt=""
-                draggable={false}
-                className={`size-full rounded-[3px] ring-1 ring-white/25 ${shot && !shot.draft ? "opacity-0" : ""}`}
-              />
-            )}
+            {thumb && <img src={thumb} alt="" draggable={false} className="size-full rounded-[3px] ring-1 ring-white/25" />}
           </button>
           <button
             type="button"
@@ -317,7 +295,6 @@ export function CameraScreen() {
           onSelect={select}
           onClosed={closePicker}
           restingTop={pickerTop}
-          area={area}
         />
       )}
 
@@ -325,19 +302,16 @@ export function CameraScreen() {
         className={`absolute inset-0 bg-neutral-800 transition-opacity duration-300 ${held ? "" : "pointer-events-none opacity-0"}`}
       />
 
-      {held &&
-        (held.draft ? (
-          <KeepPanel
-            key={held.id}
-            busy={busy}
-            message={message}
-            keyboard={area.keyboard}
-            onDiscard={() => void discard(held, held.draft!)}
-            onKeep={(place) => void keep(held, held.draft!, place)}
-          />
-        ) : (
-          last && <LastPanel key={held.id} kept={last} onClose={() => void send(held, "thumb")} />
-        ))}
+      {held && (
+        <KeepPanel
+          key={held.id}
+          busy={busy}
+          message={message}
+          keyboard={area.keyboard}
+          onDiscard={() => void discard(held, held.draft)}
+          onKeep={(place) => void keep(held, held.draft, place)}
+        />
+      )}
 
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center pt-[var(--safe-top)]">
         <div className="card-box relative shrink-0">
@@ -345,7 +319,6 @@ export function CameraScreen() {
             <ShotCard
               key={shot.id}
               canvas={shot.canvas}
-              from={shot.from}
               pose={shot.pose}
               thumbRef={thumbRef}
               area={area}
@@ -355,6 +328,8 @@ export function CameraScreen() {
         </div>
       </div>
     </main>
+    {collectionOpen && <CollectionScreen onClosed={() => setCollectionOpen(false)} />}
+    </>
   );
 }
 
@@ -407,54 +382,6 @@ function KeepPanel(props: {
         </Button>
       </div>
     </form>
-  );
-}
-
-const dateFormat = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeStyle: "short" });
-
-function LastPanel({ kept, onClose }: { kept: Kept; onClose: () => void }) {
-  const { capture, card, canvas } = kept;
-  const [file, setFile] = useState<Blob | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  // Vorab erzeugen: iOS öffnet das Teilen-Menü nur direkt beim Antippen.
-  useEffect(() => {
-    let cancelled = false;
-    toBlob(canvas, "image/png").then(
-      (blob) => !cancelled && setFile(blob),
-      () => !cancelled && setFailed(true),
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [canvas]);
-
-  const place = capture.place ?? (capture.location ? "Standort gespeichert" : "Ohne Ort");
-  return (
-    <div className={`${panel} ${panelBottom}`}>
-      <div className="text-center">
-        <p className="truncate text-[17px] font-semibold">{place}</p>
-        <p className="text-[13px] text-neutral-400">{dateFormat.format(capture.createdAt)}</p>
-        <p className="text-[13px] text-neutral-400">
-          {failed ? "Teilen hat nicht geklappt." : `Foto: eigene Aufnahme, Originalkarte illustriert von ${card.artist}`}
-        </p>
-      </div>
-      <div className="flex gap-3">
-        <Button
-          className="flex-1"
-          disabled={!file}
-          onClick={() => {
-            setFailed(false);
-            if (file) shareFile(file, `landhunt-${card.name.toLowerCase()}.png`).catch(() => setFailed(true));
-          }}
-        >
-          Teilen
-        </Button>
-        <Button primary className="flex-1" onClick={onClose}>
-          Fertig
-        </Button>
-      </div>
-    </div>
   );
 }
 

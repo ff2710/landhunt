@@ -4,12 +4,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import { VitePWA } from "vite-plugin-pwa";
+import pkg from "./package.json" with { type: "json" };
 
 // Auf GitHub Pages liegt die App in einem Unterordner. Den Namen setzt der Workflow.
 const base = process.env.BASE_PATH ?? "/";
 
 export default defineConfig({
   base,
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
   plugins: [
     react(),
     tailwindcss(),
@@ -18,6 +20,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
+        globPatterns: ["**/*.{js,mjs,css,html}"],
         // Kleine Bilder der Kartenwahl behalten, damit sie auch ohne Netz da sind
         runtimeCaching: [
           {

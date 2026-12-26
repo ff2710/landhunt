@@ -123,22 +123,61 @@ export async function renderCapture(capture: Capture, card: SavedCard): Promise<
   return composed;
 }
 
-/** Kleines Vorschaubild der fertigen Karte. */
-export function makeThumbnail(card: HTMLCanvasElement, width: number): string {
-  const { canvas, ctx } = createCanvas(width, Math.round((width * card.height) / card.width));
+const THUMB_WIDTH = 360;
+
+/** Kleines Vorschaubild der fertigen Karte. Eckig, weil JPEG keine Durchsicht kennt; CSS rundet die Ecken. */
+export async function makeThumbnail(card: HTMLCanvasElement): Promise<Blob> {
+  const { canvas, ctx } = createCanvas(THUMB_WIDTH, Math.round((THUMB_WIDTH * card.height) / card.width));
   ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = edgeColor(card);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(card, 0, 0, canvas.width, canvas.height);
-  const url = canvas.toDataURL("image/png");
-  releaseCanvas(canvas);
-  return url;
+  try {
+    return await toBlob(canvas, "image/jpeg", 0.85);
+  } finally {
+    releaseCanvas(canvas);
+  }
 }
 
-export function toBlob(canvas: HTMLCanvasElement, type: "image/png" | "image/jpeg"): Promise<Blob> {
+/** Farbe des Kartenrands, gemittelt aus schmalen Streifen an allen vier Seiten. */
+export function edgeColor(card: HTMLCanvasElement): string {
+  const { width: w, height: h } = card;
+  const { canvas, ctx } = createCanvas(4, 1);
+  const inset = w * 0.012;
+  const thin = w * 0.008;
+  const strips = [
+    [w * 0.2, inset, w * 0.6, thin],
+    [w * 0.2, h - inset - thin, w * 0.6, thin],
+    [inset, h * 0.2, thin, h * 0.6],
+    [w - inset - thin, h * 0.2, thin, h * 0.6],
+  ] as const;
+  ctx.imageSmoothingQuality = "high";
+  strips.forEach(([x, y, sw, sh], index) => ctx.drawImage(card, x, y, sw, sh, index, 0, 1, 1));
+  const { data } = ctx.getImageData(0, 0, 4, 1);
+  releaseCanvas(canvas);
+  const mean = (channel: number) => Math.round((data[channel] + data[4 + channel] + data[8 + channel] + data[12 + channel]) / 4);
+  return `rgb(${mean(0)} ${mean(1)} ${mean(2)})`;
+}
+
+/** Eckige Karte für den Druck: `bleed` Pixel Rand in Rahmenfarbe ringsum, auch hinter den runden Ecken. */
+export function squareCard(card: HTMLCanvasElement, bleed: number): HTMLCanvasElement {
+  const { canvas, ctx } = createCanvas(card.width + 2 * bleed, card.height + 2 * bleed);
+  ctx.fillStyle = edgeColor(card);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(card, bleed, bleed);
+  return canvas;
+}
+
+export function toBlob(
+  canvas: HTMLCanvasElement,
+  type: "image/png" | "image/jpeg",
+  quality = 0.95,
+): Promise<Blob> {
   return new Promise((resolve, reject) =>
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error("Das Bild konnte nicht erzeugt werden."))),
       type,
-      0.95,
+      quality,
     ),
   );
 }

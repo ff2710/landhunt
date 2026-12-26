@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "./Button";
 import { getPrints } from "./catalog";
 import type { CardInfo } from "./db";
 import { FRAME_IDS, frameOf, type FrameId } from "./frames";
+import { Hint } from "./Hint";
+import { Icon } from "./Icon";
 import { percentOf, windowRect } from "./geometry";
 import { CARD } from "./LiveCard";
+import { LAND_COLORS } from "./lands";
 import { groupBySet, imageUrl, LANDS, searchSets, symbolUrl, type Land, type Print, type SetGroup } from "./scryfall";
 import { Sheet, type SheetHandle } from "./Sheet";
-import type { VisibleArea } from "./useVisibleArea";
-
-export const LAND_COLORS: Record<Land, string> = {
-  Plains: "#efe3b4",
-  Island: "#4a9ad4",
-  Swamp: "#8a7f94",
-  Mountain: "#dc5f45",
-  Forest: "#4a9a63",
-};
 
 /** Je Land und Rahmen eine Beispielkarte für die kleinen Vorschauen, beim Rahmen 1993 aus Ice Age. */
 const SAMPLES: Record<FrameId, Record<Land, string>> = {
@@ -56,11 +49,10 @@ type Props = {
   onSelect: (card: CardInfo) => void;
   onClosed: () => void;
   restingTop: number;
-  area: VisibleArea;
 };
 
 /** Land, dann Rahmen, dann Set. Jede Wahl wechselt sofort die Karte dahinter. */
-export function CardPicker({ selected, status, onSelect, onClosed, restingTop, area }: Props) {
+export function CardPicker({ selected, status, onSelect, onClosed, restingTop }: Props) {
   const sheet = useRef<SheetHandle>(null);
   const [land, setLand] = useState(selected.name as Land);
   const [frame, setFrame] = useState<FrameId>(selected.frame);
@@ -121,8 +113,8 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop, a
   const visible = useMemo(() => searchSets(groups, search), [groups, search]);
 
   return (
-    <Sheet ref={sheet} label="Kartenwahl" restingTop={restingTop} area={area} onClosed={onClosed}>
-      {(bottomPadding) => (
+    <Sheet ref={sheet} label="Kartenwahl" resting={restingTop} onClosed={onClosed}>
+      {({ bottomPadding }) => (
         <>
           <div role="radiogroup" aria-label="Land" className="flex shrink-0 justify-between px-5 pb-2">
             {LANDS.map((name) => (
@@ -139,14 +131,14 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop, a
                 >
                   <span className="size-[30px] rounded-full" style={{ backgroundColor: LAND_COLORS[name] }} />
                 </span>
-                <span className={`text-[13px] ${name === land ? "font-semibold" : "text-neutral-400"}`}>{name}</span>
+                <span className={`text-[13px] ${name === land ? "font-semibold" : "text-secondary"}`}>{name}</span>
               </button>
             ))}
           </div>
 
           <div
             data-scroll
-            className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5"
+            className="scroll-area min-h-0 flex-1 px-5"
             style={{ paddingBottom: `calc(${bottomPadding}px + var(--safe-bottom) + 12px)` }}
           >
             <div role="radiogroup" aria-label="Rahmen" className="flex justify-between pt-1 pb-3">
@@ -161,17 +153,22 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop, a
                   className="pressable flex w-[70px] flex-col items-center gap-1.5"
                 >
                   <FramePreview id={SAMPLES[id][land]} frame={id} active={id === frame} />
-                  <span className={`text-[13px] ${id === frame ? "font-semibold" : "text-neutral-400"}`}>ab {id}</span>
+                  <span className={`text-[13px] ${id === frame ? "font-semibold" : "text-secondary"}`}>ab {id}</span>
                 </button>
               ))}
             </div>
 
-            <div className="sticky top-0 z-10 bg-neutral-900 pb-2">
+            <div className="sticky top-0 z-10 bg-page pb-2">
               <input
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                onFocus={() => sheet.current?.expand()}
+                onFocus={(event) => {
+                  sheet.current?.expand();
+                  // Suchfeld nach oben holen, damit über der Tastatur Platz für Treffer bleibt
+                  const field = event.currentTarget.parentElement!;
+                  field.closest("[data-scroll]")?.scrollTo({ top: field.offsetTop });
+                }}
                 onBlur={() => setTimeout(() => window.scrollTo(0, 0), 0)}
                 onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
                 aria-label="Set suchen"
@@ -180,7 +177,7 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop, a
                 autoComplete="off"
                 autoCorrect="off"
                 spellCheck={false}
-                className="h-11 w-full appearance-none rounded-[12px] bg-neutral-800 px-4 text-[17px] caret-white outline-none placeholder:text-neutral-400"
+                className="h-11 w-full appearance-none rounded-[12px] bg-raised px-4 text-[17px] caret-white outline-none placeholder:text-secondary"
               />
             </div>
 
@@ -225,7 +222,7 @@ export function CardPicker({ selected, status, onSelect, onClosed, restingTop, a
 function FramePreview({ id, frame, active }: { id: string; frame: FrameId; active: boolean }) {
   return (
     <span
-      className={`relative block w-[58px] overflow-hidden rounded-[4px] bg-neutral-800 ${active ? "ring-2 ring-white" : "ring-1 ring-white/15"}`}
+      className={`relative block w-[58px] overflow-hidden rounded-[4px] bg-raised ${active ? "ring-2 ring-white" : "ring-1 ring-white/15"}`}
       style={{ aspectRatio: "744 / 1040" }}
     >
       <img
@@ -236,7 +233,7 @@ function FramePreview({ id, frame, active }: { id: string; frame: FrameId; activ
         draggable={false}
         className="fade-in size-full"
       />
-      <span className="absolute bg-neutral-900" style={percentOf(windowRect(CARD, frameOf({ set: "ice", frame })), CARD)} />
+      <span className="absolute bg-page" style={percentOf(windowRect(CARD, frameOf({ set: "ice", frame })), CARD)} />
     </span>
   );
 }
@@ -250,7 +247,7 @@ function SetRow(props: {
   const { group, selectedId, status, onSelect } = props;
   const current = group.prints.find((print) => print.cardId === selectedId);
   return (
-    <li className="border-b border-white/10 last:border-0">
+    <li className="border-b border-line last:border-0">
       <button
         type="button"
         aria-pressed={Boolean(current)}
@@ -268,19 +265,19 @@ function SetRow(props: {
         />
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-[17px] ${current ? "font-semibold" : ""}`}>{group.setName}</span>
-          <span className="block text-[13px] text-neutral-400">
+          <span className="block text-[13px] text-secondary">
             {group.year}
             {group.whiteBorder && " · weißer Rand"}
             {group.prints.length > 1 && ` · ${group.prints.length} Karten`}
           </span>
         </span>
         {current && status === "loading" && (
-          <span role="status" className="shrink-0 animate-pulse text-[15px] text-neutral-300 motion-reduce:animate-none">
+          <span role="status" className="shrink-0 animate-pulse text-[15px] text-secondary motion-reduce:animate-none">
             Lädt …
           </span>
         )}
-        {current && status === "failed" && <span className="shrink-0 text-[15px] text-neutral-300">Nicht geladen</span>}
-        {current && status === "shown" && <Check />}
+        {current && status === "failed" && <span className="shrink-0 text-[15px] text-secondary">Nicht geladen</span>}
+        {current && status === "shown" && <Icon name="check" />}
       </button>
       {current && (
         <div className="pb-3 pl-9">
@@ -293,34 +290,17 @@ function SetRow(props: {
                   role="radio"
                   aria-checked={print === current}
                   onClick={() => print !== current && onSelect(print)}
-                  className={`pressable h-11 min-w-14 rounded-[10px] px-3 text-[15px] tabular-nums ${print === current ? "bg-white font-semibold text-black" : "bg-neutral-800"}`}
+                  className={`pressable h-11 min-w-14 rounded-[10px] px-3 text-[15px] tabular-nums ${print === current ? "bg-label font-semibold text-page" : "bg-raised"}`}
                 >
                   {print.collectorNumber}
                 </button>
               ))}
             </div>
           )}
-          <p className="text-[13px] text-neutral-400">Illustriert von {current.artist}</p>
+          <p className="text-[13px] text-secondary">Illustriert von {current.artist}</p>
         </div>
       )}
     </li>
-  );
-}
-
-function Check() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className="size-6 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
-  );
-}
-
-function Hint(props: { text: string; action: string; onAction: () => void }) {
-  return (
-    <div role="alert" className="fade-in flex flex-col items-center gap-3 py-5 text-center text-[17px] leading-snug">
-      <p>{props.text}</p>
-      <Button onClick={props.onAction}>{props.action}</Button>
-    </div>
   );
 }
 
@@ -330,8 +310,8 @@ function Placeholder() {
     <div role="status" aria-label="Sets werden geladen">
       {[60, 45, 70, 52, 64].map((width) => (
         <div key={width} className="flex h-[57px] items-center gap-3">
-          <span className="size-6 rounded-full bg-neutral-800" />
-          <span className="h-4 rounded bg-neutral-800" style={{ width: `${width}%` }} />
+          <span className="size-6 rounded-full bg-raised" />
+          <span className="h-4 rounded bg-raised" style={{ width: `${width}%` }} />
         </div>
       ))}
     </div>
